@@ -78,9 +78,9 @@ private:
         startline = false;
         lastpos = getColumn();
         prev = c;
-        _returnToken = makeToken(type);
-        _returnToken->setText(text);
-        return _returnToken;
+        antlr::RefToken token = makeToken(type);
+        token->setText(text);
+        return token;
 #endif
     }
 
@@ -168,9 +168,9 @@ private:
         lastnonspacetoken = lookaheadMinusOne;
         inputState->column += (int) n;
 
-        _returnToken = makeToken(testLiteralsTable(NAME));
-        _returnToken->setText(text);
-        return _returnToken;
+        antlr::RefToken token = makeToken(testLiteralsTable(NAME));
+        token->setText(text);
+        return token;
 #endif
     }
 
@@ -214,9 +214,9 @@ private:
         input.consume(n);
         inputState->column += static_cast<int>(n);
         startline = false;
-        _returnToken = makeToken(CONSTANTS);
-        _returnToken->setText(text);
-        return _returnToken;
+        antlr::RefToken token = makeToken(CONSTANTS);
+        token->setText(text);
+        return token;
 #endif
     }
 
@@ -276,9 +276,9 @@ private:
         if (hasTab)
             lastnonspacetoken = '\t';
 
-        _returnToken = makeToken(WS);
-        _returnToken->setText(text);
-        return _returnToken;
+        antlr::RefToken token = makeToken(WS);
+        token->setText(text);
+        return token;
 #endif
     }
 
