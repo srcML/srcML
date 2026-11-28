@@ -93,8 +93,6 @@ public:
     // Get the used encoding
     std::string_view getEncoding() const;
 
-    int getLOC() { if (lastchar == '\n') return loc; else return loc + 1; }
-
     ~UTF8CharBuffer();
 
 private:
@@ -118,10 +116,6 @@ private:
     /** where to place computed hash */
     bool hashneeded = false;
     std::optional<std::string>& hash;
-
-    int loc = 0;
-
-    int lastchar = 0;
 
     /** hash encoder */
     std::unique_ptr<sha1::SHA1> ctx;

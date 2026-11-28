@@ -11,10 +11,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <cstdint>
-#if defined(__ARM_NEON)
-#include <arm_neon.h>
-#endif
 #include <sha1utilities.hpp>
 #include <iostream>
 #include <fcntl.h>
@@ -35,24 +31,6 @@
 using namespace ::std::literals::string_view_literals;
 
 namespace {
-
-    // the number of newlines in the characters, 16 at a time with NEON, for the lines of code
-    std::size_t countNewlines(const unsigned char* first, const unsigned char* last) {
-
-        std::size_t count = 0;
-#if defined(__ARM_NEON)
-        const uint8x16_t newline = vdupq_n_u8('\n');
-        while (last - first >= 16) {
-
-            // each lane counts up to 255 newlines before it is added to the count
-            uint8x16_t lanes = vdupq_n_u8(0);
-            for (int i = 0; i < 255 && last - first >= 16; ++i, first += 16)
-                lanes = vsubq_u8(lanes, vceqq_u8(vld1q_u8(first), newline));
-            count += vaddlvq_u8(lanes);
-        }
-#endif
-        return count + static_cast<std::size_t>(std::count(first, last, '\n'));
-    }
 
     // indicates if the two given encodings are basically the same,
     // with a trivial encoding process
@@ -658,8 +636,6 @@ void UTF8CharBuffer::fill(unsigned int amount) {
         const size_t runEnd = cr ? static_cast<size_t>(static_cast<const unsigned char*>(cr) - data) : end;
         if (runEnd > pos) {
             queue.append(data + pos, data + runEnd);
-            loc += static_cast<int>(countNewlines(data + pos, data + runEnd));
-            lastchar = data[runEnd - 1];
             pos = runEnd;
         }
 
@@ -667,8 +643,6 @@ void UTF8CharBuffer::fill(unsigned int amount) {
         if (cr && pos < end) {
             ++pos;
             lastcr = true;
-            lastchar = '\n';
-            ++loc;
             queue.append('\n');
         }
     }
@@ -718,10 +692,6 @@ int UTF8CharBuffer::getChar() {
         lastcr = true;
         c = '\n';
     }
-
-    lastchar = c;
-    if (lastchar == '\n')
-        ++loc;
 
     return c;
 }
