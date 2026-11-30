@@ -11,9 +11,89 @@
 #define SRCMLSTATE_HPP
 
 #include <stack>
+#include <vector>
+#include <algorithm>
 
 #include <srcMLException.hpp>
-#include <bitset>
+#include <cstdint>
+
+/**
+ * ModeSet
+ *
+ * Set of mode flags, with constexpr operations so that combinations of
+ * mode constants are computed at compile time.
+ */
+class ModeSet {
+public:
+    /** number of 64-bit words, for up to 192 modes */
+    static constexpr int WORDS = 3;
+
+    constexpr ModeSet() = default;
+
+    /** the empty set, e.g., a default argument of 0 */
+    constexpr ModeSet(int) {}
+
+    /** the set with only the mode at position pos */
+    static constexpr ModeSet bit(int pos) {
+        ModeSet m;
+        m.w[pos / 64] = uint64_t(1) << (pos % 64);
+        return m;
+    }
+
+    constexpr ModeSet& operator|=(const ModeSet& other) {
+        for (int i = 0; i < WORDS; ++i)
+            w[i] |= other.w[i];
+        return *this;
+    }
+
+    constexpr ModeSet& operator&=(const ModeSet& other) {
+        for (int i = 0; i < WORDS; ++i)
+            w[i] &= other.w[i];
+        return *this;
+    }
+
+    friend constexpr ModeSet operator|(ModeSet a, const ModeSet& b) {
+        return a |= b;
+    }
+
+    friend constexpr ModeSet operator&(ModeSet a, const ModeSet& b) {
+        return a &= b;
+    }
+
+    constexpr ModeSet operator~() const {
+        ModeSet m;
+        for (int i = 0; i < WORDS; ++i)
+            m.w[i] = ~w[i];
+        return m;
+    }
+
+    friend constexpr bool operator==(const ModeSet& a, const ModeSet& b) {
+        for (int i = 0; i < WORDS; ++i) {
+            if (a.w[i] != b.w[i])
+                return false;
+        }
+        return true;
+    }
+
+    friend constexpr bool operator!=(const ModeSet& a, const ModeSet& b) {
+        return !(a == b);
+    }
+
+    constexpr bool any() const {
+        for (int i = 0; i < WORDS; ++i) {
+            if (w[i])
+                return true;
+        }
+        return false;
+    }
+
+    constexpr bool none() const {
+        return !any();
+    }
+
+private:
+    uint64_t w[WORDS] = {};
+};
 
 /**
  * srcMLState
@@ -26,7 +106,7 @@ class srcMLState {
 public:
 
     /** type of mode for GNU */
-    typedef std::bitset<256> MODE_TYPE;
+    typedef ModeSet MODE_TYPE;
 
     /**
      * srcMLState
@@ -36,8 +116,8 @@ public:
      *
      * Constructor.  Create a new mode with the perscribed mode, transparent mode, and previous mode.
      */
-    srcMLState(const MODE_TYPE& mode = 0, const MODE_TYPE& transmode = 0, const MODE_TYPE& prevmode = 0)
-        : flags(mode), flags_prev(prevmode), flags_all(transmode | mode), parencount(0), curlycount(0), typecount(0)
+    srcMLState(const MODE_TYPE& mode = 0, const MODE_TYPE& transmode = 0)
+        : flags(mode), flags_all(transmode | mode), elementsStart(0), parencount(0), curlycount(0), typecount(0)
     {}
 
     // copy constructor
@@ -45,39 +125,6 @@ public:
 
     // copy assignment
     srcMLState& operator=(const srcMLState&) = default;
-
-    /**
-     * size
-     *
-     * Get number of open elements.
-     *
-     * @returns the number of open elements.
-     */
-    int size() const {
-        return (int)openelements.size();
-    }
-
-    /**
-     * push
-     * @param id number of tag to add to open elements
-     *
-     * Add open element to stack.
-     */
-    void push(int id) {
-        openelements.push(id);
-    }
-
-    /**
-     * pop
-     *
-     * Remove an open element from stack.
-     */
-    void pop() {
-        if (openelements.empty())
-            throw Segmentation_Fault();
-
-        openelements.pop();
-    }
 
     // mode methods
 
@@ -94,18 +141,6 @@ public:
         return (flags & m) == m;
     }
 
-    /**
-     * inPrevMode
-     * @param m a mode to test if in
-     *
-     * Predicate to test if in the previous modes m.
-     *
-     * @returns if in previous modes m.
-     */
-     bool inPrevMode(const MODE_TYPE& m) const {
-
-        return (flags_prev & m) == m;
-    }
     /**
      * inTransaprentMode
      * @param m a mode to test if in
@@ -276,14 +311,11 @@ public:
     /** current mode */
     MODE_TYPE flags;
 
-    /** previous mode */
-    MODE_TYPE flags_prev;
-
     /** transparent (all) modes */
     MODE_TYPE flags_all;
 
-    /** stack of open elements */
-    std::stack<int> openelements;
+    /** the start of the open elements of this mode in the open elements of all the modes */
+    unsigned int elementsStart;
 
 private:
 

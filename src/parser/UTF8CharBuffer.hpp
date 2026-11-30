@@ -16,7 +16,7 @@
 #ifndef INCLUDED_UTF8CHARBUFFER_HPP
 #define INCLUDED_UTF8CHARBUFFER_HPP
 
-#include <antlr/CharBuffer.hpp>
+#include <ANTLRRuntime.hpp>
 #include <string>
 #include <string_view>
 #include <iconv.h>
@@ -87,10 +87,11 @@ public:
     // Get the next character from the stream
     int getChar();
 
+    // Fill the lookahead with at least amount characters, plus characters already decoded
+    void fill(unsigned int amount);
+
     // Get the used encoding
     std::string_view getEncoding() const;
-
-    int getLOC() { if (lastchar == '\n') return loc; else return loc + 1; }
 
     ~UTF8CharBuffer();
 
@@ -115,10 +116,6 @@ private:
     /** where to place computed hash */
     bool hashneeded = false;
     std::optional<std::string>& hash;
-
-    int loc = 0;
-
-    int lastchar = 0;
 
     /** hash encoder */
     std::unique_ptr<sha1::SHA1> ctx;

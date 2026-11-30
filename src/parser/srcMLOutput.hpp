@@ -12,7 +12,7 @@
 #ifndef SRCMLOUTPUT_HPP
 #define SRCMLOUTPUT_HPP
 
-#include <antlr/Token.hpp>
+#include <ANTLRRuntime.hpp>
 #include <TokenStream.hpp>
 #include <srcMLException.hpp>
 #include <string>
@@ -23,6 +23,8 @@
 #include <srcmlns.hpp>
 #include <Position.hpp>
 #include <optional>
+#include <memory>
+#include <cstring>
 #include <stack>
 #include <queue>
 
@@ -53,7 +55,7 @@ struct Element {
  * Class for output of srcML. Consumes produced tokens.
  * progressively running the srcML parser and consuming tokens i.e. like a pull parser.
  */
-class srcMLOutput {
+class alignas(128) srcMLOutput {
 public:
 
     // constructor
@@ -114,6 +116,12 @@ public:
     // close the output
     void close();
 
+    // if consume() output any source
+    bool consumed() const { return isConsumed; }
+
+    // lines of code of the source output by consume(), with XML end-of-line normalization
+    int getLOC() const { return srcNewlines + (srcPartialLine ? 1 : 0); }
+
     // destructor
     ~srcMLOutput();
 
@@ -137,6 +145,36 @@ private:
 
     // adds the position attributes to a token
     void addPosition(const antlr::RefToken& token);
+
+    // close any start tag not yet closed with '>'
+    void closeStartTag();
+
+    // output raw characters, buffered
+    void outputRaw(const char* s, size_t size) {
+        if (size > OUTPUT_BLOCK_SIZE - outsize) {
+            flushOutput();
+
+            // larger than the buffer, so output directly
+            if (size > OUTPUT_BLOCK_SIZE) {
+                xmlOutputBufferWrite(output_buffer, (int) size, s);
+                return;
+            }
+        }
+        memcpy(outbuf.get() + outsize, s, size);
+        outsize += size;
+    }
+
+    // output a raw c-string, buffered
+    void outputRaw(const char* s) { outputRaw(s, strlen(s)); }
+
+    // output a raw string, buffered
+    void outputRaw(std::string_view s) { outputRaw(s.data(), s.size()); }
+
+    // write the buffered output to the output buffer
+    void flushOutput();
+
+    // output an attribute directly to the output buffer
+    void outputAttribute(const char* name, const char* value);
 
     // token stream input
     TokenStream* input = nullptr;
@@ -205,12 +243,42 @@ private:
     // stack of start elements for position calculation
     std::stack<antlr::RefToken> startElementStack;
 
+    // elements in the unit written directly to the output buffer as (prefix, name)
+    std::vector<std::pair<std::string_view, std::string_view>> openElements;
+
+    // start tag of the innermost open element is not yet closed with '>'
+    bool startTagOpen = false;
+
+    // output not yet written to the output buffer
+    std::unique_ptr<char[]> outbuf;
+
+    // size of the output not yet written
+    size_t outsize = 0;
+
+    // size of the blocks of output written to the output buffer
+    static constexpr size_t OUTPUT_BLOCK_SIZE = 64 * 1024;
+
+    // text writer may have a start tag (e.g., unit) not yet closed with '>'
+    bool writerPending = false;
+
+    // consume() was called
+    bool isConsumed = false;
+
+    // newlines in the source output by consume()
+    int srcNewlines = 0;
+
+    // source output by consume() has characters after the last newline
+    bool srcPartialLine = false;
+
+    // last source character output by consume() was a carriage return
+    bool srcLastCR = false;
+
     // record position for <type prev=""/>
     Position lastTypeEndPosition;
     Position lastTypeStartPosition;
 
     // token handler
-    void processToken(const antlr::RefToken& token, const char* name, const char* prefix,
+    void processToken(const antlr::RefToken& token, std::string_view name, std::string_view prefix,
                       const char* attr_name1, const char* attr_value1,
                       const char* attr_name2, const char* attr_value2);
 
@@ -219,6 +287,15 @@ private:
 
     // map token to output element
     static const std::unordered_map<int, Element> process;
+
+    // output element for a token type with the length of its name
+    struct ElementInfo {
+        const Element* element = nullptr;
+        std::string_view name;
+    };
+
+    // output element for token type, or null if text
+    static const ElementInfo* findElement(int type);
 };
 
 #endif

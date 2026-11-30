@@ -10,6 +10,7 @@
  */
 
 header "pre_include_hpp" {
+    #include <array>
 }
 
 header "pre_include_cpp" {
@@ -30,7 +31,7 @@ header "pre_include_cpp" {
 
 header {
    #include <iostream>
-   #include <antlr/TokenStreamSelector.hpp>
+   #include <ANTLRRuntime.hpp>
    #include <srcml_options.hpp>
    #include <Language.hpp>
 }
@@ -127,6 +128,62 @@ private:
 public:
     void setSelector(antlr::TokenStreamSelector* selector_) {
         selector=selector_;
+    }
+
+    // characters of COMMENT_TEXT without any special processing
+    static bool isPlainCharacter(int c) {
+        static const auto plain = [] {
+            std::array<bool, 256> plain{};
+            for (int c : { ' ', '!', '#', '$', '%', '&', '(', '*', '+', ',', '-', '.', '<', '=', '|' })
+                plain[c] = true;
+            for (int c = '0'; c <= ';'; ++c)
+                plain[c] = true;
+            for (int c = '?'; c <= '['; ++c)
+                plain[c] = true;
+            for (int c = '^'; c <= '_'; ++c)
+                plain[c] = true;
+            for (int c = 'a'; c <= 'z'; ++c)
+                plain[c] = true;
+            for (int c = '~'; c <= 0xFF; ++c)
+                plain[c] = true;
+            return plain;
+        }();
+        return c >= 0 && c <= 0xFF && plain[c];
+    }
+
+    // Consume buffered spans without growing lookahead to the size of a long comment/string.
+    void consumePlainCharacters(int& three, int& two, int& one) {
+        antlr::InputBuffer& input = inputState->getInput();
+        do {
+            const unsigned int available = input.entries();
+            const int* chars = input.data();
+            unsigned int n = 0;
+            while (n < available && isPlainCharacter(chars[n]))
+                ++n;
+            if (n == 0)
+                break;
+
+            if (inputState->guessing == 0) {
+                if (saveConsumedInput)
+                    text.append(chars, n);
+                inputState->column += static_cast<int>(n);
+            }
+            if (n >= 3) {
+                three = chars[n - 3];
+                two = chars[n - 2];
+            } else if (n == 2) {
+                three = one;
+                two = chars[0];
+            } else {
+                three = two;
+                two = one;
+            }
+            one = chars[n - 1];
+            input.consume(n);
+            if (n < available)
+                break;
+            // consume() and refill may move the queue; reacquire its pointer on the next span.
+        } while (isPlainCharacter(input.LA(1)));
     }
 
     // reinitialize comment lexer
@@ -489,19 +546,31 @@ COMMENT_TEXT {
             Line comments are not ended if there is a line continuation character for C and C++. They do end the line comment for
             C# and Java
         */
-        if (_ttype == COMMENT_TEXT && (inLanguage(LANGUAGE_CXX) || inLanguage(LANGUAGE_C)) && lookaheadMinusOne == '\\' && LA(1) == '\n') {
+        auto endCheck = [&]() {
+            if (_ttype == COMMENT_TEXT && (inLanguage(LANGUAGE_CXX) || inLanguage(LANGUAGE_C)) && lookaheadMinusOne == '\\' && LA(1) == '\n') {
 
-            // line continuation for C++ and C of line comments
-            ;
+                // line continuation for C++ and C of line comments
+                ;
 
-        } else if (_ttype == COMMENT_TEXT &&
-            ((LA(1) == '\n' && mode != RAW_STRING_END) || LA(1) == EOF_CHAR) &&
-            ((((mode == STRING_END || mode == RAW_STRING_END) || mode == CHAR_END) && (onpreprocline || mode == RAW_STRING_END))
-             || mode == LINE_COMMENT_END || mode == LINE_DOXYGEN_COMMENT_END || mode == HASHBANG_COMMENT_END || mode == HASHTAG_COMMENT_END)) {
+            } else if (_ttype == COMMENT_TEXT &&
+                ((LA(1) == '\n' && mode != RAW_STRING_END) || LA(1) == EOF_CHAR) &&
+                ((((mode == STRING_END || mode == RAW_STRING_END) || mode == CHAR_END) && (onpreprocline || mode == RAW_STRING_END))
+                 || mode == LINE_COMMENT_END || mode == LINE_DOXYGEN_COMMENT_END || mode == HASHBANG_COMMENT_END || mode == HASHTAG_COMMENT_END)) {
 
-            $setType(mode);
-            selector->pop();
-        } 
+                $setType(mode);
+                selector->pop();
+            }
+        };
+        endCheck();
+
+        // a run of characters without any special processing is consumed directly, with the
+        // same record of previous characters, and the check of the end after the last of them,
+        // since the end can only occur before a newline or EOF
+        if (_ttype == COMMENT_TEXT && isPlainCharacter(LA(1))) {
+            consumePlainCharacters(lookaheadMinusThree, lookaheadMinusTwo, lookaheadMinusOne);
+
+            endCheck();
+        }
    } )+
 ;
 

@@ -13,11 +13,12 @@
 #ifndef INCLUDED_STREAM_MLPARSER_HPP
 #define INCLUDED_STREAM_MLPARSER_HPP
 
-#include <antlr/TokenStream.hpp>
+#include <ANTLRRuntime.hpp>
 #include <TokenStream.hpp>
 
 #include <deque>
 #include <stack>
+#include <array>
 #include <cassert>
 
 #include <srcMLToken.hpp>
@@ -51,6 +52,8 @@ public:
         pouttb = &tb;
         pskiptb = &skiptb;
 
+        handledTokens = handledTokenTable();
+
         srcMLParser::startUnit();
     }
 
@@ -69,7 +72,7 @@ public:
     */
     void startElement(int id) final {
 
-        srcMLParser::currentState().push(id);
+        srcMLParser::push(id);
         pushSTokenFlush(id);
     }
 
@@ -82,7 +85,7 @@ public:
      */
     void startNoSkipElement(int id) final {
 
-        srcMLParser::currentState().push(id);
+        srcMLParser::push(id);
         pushSToken(id);
     }
 
@@ -118,7 +121,7 @@ public:
         }
 
         pushEToken(id);
-        srcMLParser::currentState().pop();
+        srcMLParser::pop();
     }
 
     /**
@@ -130,7 +133,7 @@ public:
     void emptyElement(int id) final {
 
         // push a empty element token
-        auto gentoken = antlr::RefToken(EmptyTokenFactory(id));
+        auto gentoken = antlr::RefToken(antlr::Token::create(tokenPool, id, EMPTYTOKEN));
 
         pushTokenFlush(gentoken);
     }
@@ -143,7 +146,7 @@ public:
      */
     void addElement(int id) final {
 
-        srcMLParser::currentState().push(id);
+        srcMLParser::push(id);
     }
 
     /**
@@ -185,6 +188,30 @@ private:
     }
 
     /**
+     * handledTokenTable
+     *
+     * Table of the token types consumeSkippedToken() may handle, i.e., a skip token,
+     * EOL, or a token parsed specially.
+     *
+     * @returns the table, indexed by token type
+     */
+    static const bool* handledTokenTable() {
+
+        static const auto handled = [] {
+            std::array<bool, MAX_TOKEN_TYPES> handled{};
+            for (int type = 0; type < MAX_TOKEN_TYPES; ++type)
+                handled[type] = srcMLParser::whitespace_token_set.member(static_cast<unsigned long>(type));
+            for (int type : { (int) srcMLParser::EOL, (int) srcMLParser::PREPROC, (int) srcMLParser::MACRO_NAME,
+                              (int) srcMLParser::C_ATTRIBUTE, (int) srcMLParser::VISUAL_CXX_ASM,
+                              (int) srcMLParser::TRAILING_HTML_COMMENT_START })
+                handled[type] = true;
+            return handled;
+        }();
+
+        return handled.data();
+    }
+
+    /**
      * fillTokenBuffer
      *
      * Fills the token buffer with new tokens.
@@ -200,29 +227,38 @@ private:
                 return;
             }
 
+            // parse failures are flagged instead of thrown, and the start rules handle them
+            failSoftly = true;
+
             // more partial parsing to do
             switch (getLanguage()) {
             case LANGUAGE_PYTHON:
-                srcMLParser::start_python();
+                srcMLParser::start_python_impl();
                 break;
 
             case LANGUAGE_JAVASCRIPT:
-                srcMLParser::start_javascript();
+                srcMLParser::start_javascript_impl();
                 break;
 
             case LANGUAGE_CMAKE:
-                srcMLParser::start_cmake();
+                srcMLParser::start_cmake_impl();
                 break;
 
             default:
-                srcMLParser::start();
+                srcMLParser::start_impl();
             }
 
+            failSoftly = false;
+            throwIfFailed();
+
         } catch (const std::exception&) {
+
+            failSoftly = false;
 
             // when an error occurs just insert an error element
             emptyElement(srcMLParser::SERROR_PARSE);
         } catch (...) {
+            failSoftly = false;
             srcMLParser::endAllModes();
             throw;
         }
@@ -243,7 +279,7 @@ private:
     inline void pushSToken(int token) {
 
         // push a new start token
-        auto ntoken = antlr::RefToken(StartTokenFactory(token));
+        auto ntoken = antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN));
 
         pushToken(ntoken);
     }
@@ -251,7 +287,7 @@ private:
     inline void pushSSkipToken(int token) {
 
         // push a new start token
-        auto ntoken = antlr::RefToken(StartTokenFactory(token));
+        auto ntoken = antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN));
 
         pushSkipToken(ntoken);
     }
@@ -259,7 +295,7 @@ private:
     inline void pushSTokenFlush(int token) {
 
         // push a new start token
-        auto ntoken = antlr::RefToken(StartTokenFactory(token));
+        auto ntoken = antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN));
 
         pushTokenFlush(ntoken);
     }
@@ -274,13 +310,13 @@ private:
     inline void pushEToken(int token) {
 
         // push a new end token
-        pushToken(antlr::RefToken(EndTokenFactory(token)));
+        pushToken(antlr::RefToken(antlr::Token::create(tokenPool, token, ENDTOKEN)));
     }
 
     inline void pushESkipToken(int token) {
 
         // push a new end token
-        pushSkipToken(antlr::RefToken(EndTokenFactory(token)));
+        pushSkipToken(antlr::RefToken(antlr::Token::create(tokenPool, token, ENDTOKEN)));
      }
 
     /**
@@ -310,12 +346,29 @@ private:
      */
     bool consumeSkippedToken() {
 
+        // most tokens need none of the handling, which is out of the way of this check
+        const int la = srcMLParser::LA(1);
+        if (la >= 0 && la < MAX_TOKEN_TYPES && !handledTokens[la])
+            return false;
+
+        return consumeHandledToken();
+    }
+
+    /**
+     * consumeHandledToken
+     *
+     * Consume a skip token, or a token parsed specially, for consumeSkippedToken().
+     *
+     * @returns if consumed any skip tokens.
+     */
+    bool consumeHandledToken() {
+
         if (isSkipToken(srcMLParser::LA(1))) {
 
             switch (srcMLParser::LA(1)) {
             case srcMLParser::CONTROL_CHAR:
             {
-                antlr::RefToken controlElement = EmptyTokenFactory(LA(1));
+                antlr::RefToken controlElement = antlr::Token::create(tokenPool, LA(1), EMPTYTOKEN);
                 int n = LT(1)->getText()[0];
                 char outar[20 + 2 + 1];
                 snprintf(outar, 22, "0x%02x", n);
@@ -575,11 +628,17 @@ private:
             pskiptb = &skippretb;
 
             // parse preprocessor statement stopping at EOL
+            const auto modes = srcMLParser::size();
             try {
 
                 srcMLParser::preprocessor();
 
-            } catch(...) {}
+            } catch(...) {
+
+                // a preprocessor statement that does not parse leaves its modes, e.g., during a guess
+                while (srcMLParser::size() > modes)
+                    srcMLParser::endMode();
+            }
 
             // flush remaining whitespace from preprocessor handling onto preprocessor buffer
             pretb.insert(pretb.end(), std::make_move_iterator(skippretb.begin()), std::make_move_iterator(skippretb.end()));
@@ -758,7 +817,12 @@ private:
      */
     inline void flushSkip(std::deque<antlr::RefToken>& rf) {
 
-        rf.insert(rf.end(), std::make_move_iterator(skip().begin()), std::make_move_iterator(skip().end()));
+        // the skip buffer is most often empty
+        if (skip().empty())
+            return;
+
+        for (auto& token : skip())
+            rf.emplace_back(std::move(token));
         skip().clear();
     }
 
@@ -941,6 +1005,9 @@ private:
         return &(output().back());
     }
 
+    /** pool of tokens of the thread of the parser */
+    antlr::Token::FreeTokens::List& tokenPool = antlr::Token::FreeTokens::local();
+
     antlr::RefToken pausetoken = nullptr;
 
     /** abstract method for pausing the output of tokens */
@@ -958,6 +1025,11 @@ private:
     /** abstract method for indicating if the stream is paused */
     virtual bool isPaused() final {
         return paused;
+    }
+
+    /** abstract method for indicating if skipped tokens, e.g., a preprocessor line, are being parsed */
+    bool inSkippedTokens() const final {
+        return inskip;
     }
 
     /** abstract method for replacing start of stream with a NOP */
@@ -979,6 +1051,12 @@ private:
 
     /** parser options */
     OPTION_TYPE & options;
+
+    /** number of token types in the table of tokens that consumeSkippedToken() handles */
+    static constexpr int MAX_TOKEN_TYPES = 2048;
+
+    /** token types that consumeSkippedToken() handles, from handledTokenTable() */
+    const bool* handledTokens = nullptr;
 
     /** if in a skip */
     bool inskip = false;

@@ -81,6 +81,9 @@ srcMLOutput::srcMLOutput(TokenStream* ints,
 {
     // open the output text writer stream
     xout = xmlNewTextWriter(output_buffer);
+
+    // output buffered for writing in blocks
+    outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
 }
 
 /**
@@ -178,6 +181,9 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
     unit_hash = hash;
     unit_encoding = encoding;
 
+    writerPending = true;
+    isConsumed = true;
+
     Position currentPosition;
 
     while (1) {
@@ -204,8 +210,7 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
                 }
 
                 // text token
-                auto search = process.find(token->getType());
-                if (!(search != process.end() && search->second.name)) {
+                if (!findElement(token->getType())) {
 
                     // update the text position
                     currentPosition.append(token->getText(), tabsize);
@@ -263,9 +268,72 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
             for (const auto& token: *buffer) {
                 outputToken(token);
             }
+            flushOutput();
             throw;
         }
     }
+
+    flushOutput();
+}
+
+/**
+ * flushOutput
+ *
+ * Write the buffered output to the output buffer.
+ */
+void srcMLOutput::flushOutput() {
+
+    if (outsize == 0)
+        return;
+
+    xmlOutputBufferWrite(output_buffer, (int) outsize, outbuf.get());
+    outsize = 0;
+}
+
+/**
+ * closeStartTag
+ *
+ * Close any start tag not yet closed with '>', including one from the text writer.
+ */
+inline void srcMLOutput::closeStartTag() {
+
+    if (startTagOpen) {
+        outputRaw(">", 1);
+        startTagOpen = false;
+    } else if (writerPending) {
+        flushOutput();
+        xmlTextWriterWriteRawLen(xout, BAD_CAST "", 0);
+        writerPending = false;
+    }
+}
+
+/**
+ * outputAttribute
+ * @param name attribute name
+ * @param value attribute value
+ *
+ * Output an attribute with the same escaping as xmlTextWriterWriteAttribute().
+ */
+void srcMLOutput::outputAttribute(const char* name, const char* value) {
+
+    outputRaw(" ", 1);
+    outputRaw(name);
+    outputRaw("=\"", 2);
+
+    // values without special characters are output directly
+    const char* p = value;
+    while (*p >= 0x20 && *p < 0x7F && *p != '&' && *p != '<' && *p != '>' && *p != '"')
+        ++p;
+    if (*p == '\0') {
+        outputRaw(value, (int) (p - value));
+    } else {
+        xmlBufferPtr buffer = xmlBufferCreate();
+        xmlAttrSerializeTxtContent(buffer, 0, 0, BAD_CAST value);
+        outputRaw((const char*) xmlBufferContent(buffer), xmlBufferLength(buffer));
+        xmlBufferFree(buffer);
+    }
+
+    outputRaw("\"", 1);
 }
 
 /**
@@ -517,28 +585,47 @@ inline void srcMLOutput::processText(std::string_view str) {
     if (str.empty())
         return;
 
+    closeStartTag();
+
+    // count lines of code, where "\r\n" and "\r" are newlines as in XML parsing
+    for (const auto c : str) {
+        if (c == '\n') {
+            if (!srcLastCR)
+                ++srcNewlines;
+            srcPartialLine = false;
+            srcLastCR = false;
+        } else if (c == '\r') {
+            ++srcNewlines;
+            srcPartialLine = false;
+            srcLastCR = true;
+        } else {
+            srcPartialLine = true;
+            srcLastCR = false;
+        }
+    }
+
     // output any '<', '>', or '&', or any text before
     std::size_t p = 0;
     auto lastp = p;
     while ((p = str.find_first_of("<>&"sv, p)) != str.npos) {
 
         // output section before
-        xmlTextWriterWriteRawLen(xout, BAD_CAST (unsigned char*) &str.data()[lastp], p - lastp);
+        outputRaw(&str.data()[lastp], (int) (p - lastp));
 
         // output special characters
         if (str[p] == '<') {
-            xmlTextWriterWriteRawLen(xout, BAD_CAST "&lt;", "&lt;"sv.size());
+            outputRaw("&lt;", (int) "&lt;"sv.size());
         } else if (str[p] == '>') {
-            xmlTextWriterWriteRawLen(xout, BAD_CAST "&gt;", "&gt;"sv.size());
+            outputRaw("&gt;", (int) "&gt;"sv.size());
         } else if (str[p] == '&') {
-            xmlTextWriterWriteRawLen(xout, BAD_CAST "&amp;", "&amp;"sv.size());
+            outputRaw("&amp;", (int) "&amp;"sv.size());
         }
         ++p;
         lastp = p;
     }
 
     // output remaining text after last '<', '>', or '&', or the entire string if these do not occur
-    xmlTextWriterWriteRawLen(xout, BAD_CAST (unsigned char*) &str.data()[lastp], str.size() - lastp);
+    outputRaw(&str.data()[lastp], (int) (str.size() - lastp));
 }
 
 /**
@@ -580,49 +667,59 @@ void srcMLOutput::addPosition(const antlr::RefToken& token) {
 
     // highly optimized as this is output for every start tag
     // position start attribute, e.g. pos:start="1:4"
-    xmlOutputBufferWrite(output_buffer, (int) startAttribute.size(), startAttribute.data());
-    xmlOutputBufferWriteString(output_buffer, positoa(token->getLine()));
-    xmlOutputBufferWrite(output_buffer, 1, ":");
-    xmlOutputBufferWriteString(output_buffer, positoa(token->getColumn()));
-    xmlOutputBufferWrite(output_buffer, 1, "\"");
-    xmlOutputBufferFlush(output_buffer);
+    outputRaw(startAttribute.data(), (int) startAttribute.size());
+    outputRaw(positoa(token->getLine()));
+    outputRaw(":", 1);
+    outputRaw(positoa(token->getColumn()));
+    outputRaw("\"", 1);
 
     // position end attribute, e.g. pos:end="2:1"
-    xmlOutputBufferWrite(output_buffer, (int) endAttribute.size(), endAttribute.data());
+    outputRaw(endAttribute.data(), (int) endAttribute.size());
     if (token->getLine() > stoken->endline) {
-        xmlOutputBufferWriteString(output_buffer, "INVALID_POS(");
+        outputRaw("INVALID_POS(");
     }
-    xmlOutputBufferWriteString(output_buffer, positoa(stoken->endline));
+    outputRaw(positoa(stoken->endline));
     if (token->getLine() > stoken->endline) {
-        xmlOutputBufferWriteString(output_buffer, ")");
+        outputRaw(")");
     }
-    xmlOutputBufferWrite(output_buffer, 1, ":");
-    xmlOutputBufferWriteString(output_buffer, positoa(stoken->endcolumn));
-    xmlOutputBufferWrite(output_buffer, 1, "\"");
+    outputRaw(":", 1);
+    outputRaw(positoa(stoken->endcolumn));
+    outputRaw("\"", 1);
 }
 
-void srcMLOutput::processToken(const antlr::RefToken& token, const char* name, const char* prefix, const char* attr_name1, const char* attr_value1,
+void srcMLOutput::processToken(const antlr::RefToken& token, std::string_view name, std::string_view prefix, const char* attr_name1, const char* attr_value1,
                                 const char* attr_name2, const char* attr_value2) {
 
     // no name, no token
-    if (name[0] == 0)
+    if (name.empty())
         return;
 
     bool isposition = isoption(options, SRCML_PARSER_OPTION_POSITION);
 
     if (isstart(token) || isempty(token)) {
 
-        // empty prefixes have to be null for output
-        if (prefix[0] == '\0')
-            prefix = 0;
+        closeStartTag();
 
-        xmlTextWriterStartElementNS(xout, BAD_CAST prefix, BAD_CAST name, 0);
+        // escaped control character is part of the source
+        if (token->getType() == srcMLParserTokenTypes::CONTROL_CHAR) {
+            srcPartialLine = true;
+            srcLastCR = false;
+        }
+
+        outputRaw("<", 1);
+        if (!prefix.empty()) {
+            outputRaw(prefix);
+            outputRaw(":", 1);
+        }
+        outputRaw(name);
+        openElements.emplace_back(prefix, name);
+        startTagOpen = true;
 
         if (attr_name1)
-            xmlTextWriterWriteAttribute(xout, BAD_CAST attr_name1, BAD_CAST attr_value1);
+            outputAttribute(attr_name1, attr_value1);
 
         if (attr_name2)
-            xmlTextWriterWriteAttribute(xout, BAD_CAST attr_name2, BAD_CAST attr_value2);
+            outputAttribute(attr_name2, attr_value2);
 
         if (isposition) {
 
@@ -650,8 +747,53 @@ void srcMLOutput::processToken(const antlr::RefToken& token, const char* name, c
 
     if (!isstart(token) || isempty(token)) {
 
-        xmlTextWriterEndElement(xout);
+        // no open element in the unit, so end the text writer element
+        if (openElements.empty()) {
+            flushOutput();
+            xmlTextWriterEndElement(xout);
+            writerPending = false;
+            return;
+        }
+
+        if (startTagOpen) {
+            outputRaw("/>", 2);
+            startTagOpen = false;
+        } else {
+            const auto& [eprefix, ename] = openElements.back();
+            outputRaw("</", 2);
+            if (!eprefix.empty()) {
+                outputRaw(eprefix);
+                outputRaw(":", 1);
+            }
+            outputRaw(ename);
+            outputRaw(">", 1);
+        }
+        openElements.pop_back();
     }
+}
+
+/**
+ * findElement
+ * @param type token type
+ *
+ * @returns output element of the token type with a name, or null if a text token
+ */
+const srcMLOutput::ElementInfo* srcMLOutput::findElement(int type) {
+
+    // table indexed by token type, built from the element map
+    static const std::vector<ElementInfo> table = [] {
+        std::vector<ElementInfo> table;
+        for (const auto& [elementType, element] : process) {
+            if (!element.name)
+                continue;
+            if (elementType >= (int) table.size())
+                table.resize(elementType + 1);
+            table[elementType] = { &element, element.name };
+        }
+        return table;
+    }();
+
+    return type >= 0 && type < (int) table.size() && table[type].element ? &table[type] : nullptr;
 }
 
 /**
@@ -667,14 +809,13 @@ inline void srcMLOutput::outputToken(const antlr::RefToken& token) {
         return;
 
     // find the token in the element map. If found and it has a name, then process the token
-    auto search = process.find(token->getType());
-    if (search != process.end() && search->second.name) {
-        const Element& eparts = search->second;
+    if (const ElementInfo* info = findElement(token->getType())) {
+        const Element& eparts = *info->element;
 
         // process the token using the fields in the element
-        processToken(token, eparts.name,
+        processToken(token, info->name,
                     // use getPrefix() to record that this prefix was used
-                    namespaces[eparts.prefix].getPrefix().data(),
+                    namespaces[eparts.prefix].getPrefix(),
                     eparts.attr_name,
                     // if attribute name and no value, then take text from token
                     eparts.attr_name && eparts.attr_value ? eparts.attr_value : token->getText().data(),

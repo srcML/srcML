@@ -199,21 +199,30 @@ enum CALL_TYPE {
 // position in output stream
 struct TokenPosition {
     TokenPosition()
-        : token(0), sp(0) {}
+        : token(0), states(0), elements(0), depth(0), pos(0) {}
 
     // sets a particular token in the output token stream
     void setType(int type) {
         // set the inner name token to type
         (*token)->setType(type);
 
-        // set this position in the element stack to type
-        *sp = type;
+        // set this position in the open elements of the state to type, where the state has the elements up to the start
+        // of the next state
+        if (depth < states->size()) {
+            const size_t start = (*states)[depth].elementsStart;
+            const size_t end = depth + 1 < states->size() ? (*states)[depth + 1].elementsStart : elements->size();
+            if (pos < end - start)
+                (*elements)[start + pos] = type;
+        }
     }
 
     ~TokenPosition() {}
 
     antlr::RefToken* token;
-    int* sp;
+    std::vector<srcMLState>* states;
+    std::vector<int>* elements;
+    size_t depth;
+    size_t pos;
 };
 
 static std::vector<std::string> split(const std::string& s, char delimiter) {
@@ -295,8 +304,6 @@ public:
         if (parent->inputState->guessing)
             return;
 
-        ++parent->number_finishing_elements;
-
         start_size = parent->size();
     }
 
@@ -309,17 +316,6 @@ public:
         int n = parent->size() - start_size;
         for (int i = 0; i < n; ++i) {
             parent->endMode();
-        }
-
-        --parent->number_finishing_elements;
-
-        if (parent->number_finishing_elements == 0) {
-            for (auto& citr : parent->finish_elements_add) {
-                parent->startNewMode(citr.first);
-                parent->currentState().openelements = citr.second;
-            }
-
-            parent->finish_elements_add.clear();
         }
     }
 
@@ -337,9 +333,7 @@ public:
         if (parent->inputState->guessing)
             return;
 
-        start_size = parent->currentState().size();
-
-        ++parent->number_finishing_elements;
+        start_size = parent->elementCount();
     }
 
     ~LightweightElement() {
@@ -348,19 +342,8 @@ public:
             return;
 
         // close all elements opened by the rule in this mode
-        while (start_size < parent->currentState().size())
-            parent->endElement(parent->currentState().openelements.top());
-
-        --parent->number_finishing_elements;
-
-        if (parent->number_finishing_elements == 0) {
-            for (auto& citr : parent->finish_elements_add) {
-                parent->startNewMode(citr.first);
-                parent->currentState().openelements = citr.second;
-            }
-
-            parent->finish_elements_add.clear();
-        }
+        while (start_size < parent->elementCount())
+            parent->endElement(parent->topElement());
     }
 
 private:
@@ -380,8 +363,8 @@ public:
             return;
 
         // end last opened element
-        if (!parent->currentState().openelements.empty())
-            parent->endElement(parent->currentState().openelements.top());
+        if (parent->elementCount() > 0)
+            parent->endElement(parent->topElement());
     }
 
 private:
@@ -874,6 +857,1864 @@ public:
     int ruledepth = 0;
 #endif
     bool is_qmark = false;
+
+    // the kind of a simple declaration, VARIABLE, FUNCTION, or FUNCTION_DECL, found by the syntactic predicate
+    int declaration_simple_kind = 0;
+
+    // the name token of a simple declaration, found by the syntactic predicate
+    const void* declaration_simple_name_token = nullptr;
+
+    /*
+      declaration_simple_scan
+
+      For declaration_simple, the check from the token buffer, without parsing, that the statement may be a simple
+      declaration. It is not when a name is followed by what cannot follow the first part of a type, e.g., "f(x);" in
+      a function body or "x = 0;", nor in a C++ class body, where it can only be a variable, when a "(", "{", or ":"
+      comes before the ";", "=", or "," after a variable name. Returns true when the check needs the parse.
+    */
+    bool declaration_simple_scan() {
+
+        // EOL is a token of a preprocessor line
+        if (inSkippedTokens())
+            return true;
+
+        if (inLanguage(LANGUAGE_CXX) && inMode(MODE_ACCESS_REGION)) {
+
+            unsigned int i = 1;
+            while (LA(i) != TERMINATE && LA(i) != EQUAL && LA(i) != COMMA
+                && LA(i) != LPAREN && LA(i) != LCURLY && LA(i) != RCURLY && LA(i) != COLON && LA(i) != 1 /* EOF */)
+                ++i;
+
+            if (LA(i) != TERMINATE && LA(i) != EQUAL && LA(i) != COMMA)
+                return false;
+        }
+
+        // in a C++ lambda body, a pointer or reference to a struct, union, or enum keeps the markup of its name in the
+        // type, e.g., "static struct s *p = nullptr;"
+        if (inLanguage(LANGUAGE_CXX) && inTransparentMode(MODE_ANONYMOUS)) {
+
+            unsigned int i = scan_skip(1);
+            while (LA(i) == STATIC || LA(i) == CONST || LA(i) == VOLATILE || LA(i) == REGISTER)
+                i = scan_skip(i + 1);
+
+            if (LA(i) == STRUCT || LA(i) == UNION || LA(i) == ENUM) {
+
+                i = scan_skip(i + 1);
+                if (LA(i) == NAME) {
+
+                    i = scan_skip(i + 1);
+                    if (LA(i) == MULTOPS || LA(i) == REFOPS)
+                        return false;
+                }
+            }
+        }
+
+        // in C++, a "?" in a template argument list, which ends the list at the ":", keeps the markup of the statement,
+        // e.g., "T<decltype(a ? b : c)> v;"
+        if (inLanguage(LANGUAGE_CXX)) {
+
+            int templates = 0;
+            for (unsigned int i = 1; LA(i) != TERMINATE && LA(i) != LCURLY && LA(i) != RCURLY && LA(i) != 1 /* EOF */; ++i) {
+
+                if (LA(i) == TEMPOPS)
+                    ++templates;
+                else if (LA(i) == TEMPOPE && templates > 0)
+                    --templates;
+                else if (LA(i) == QMARK && templates > 0)
+                    return false;
+            }
+        }
+
+        if (LA(1) != NAME)
+            return true;
+
+        // the token after the name, past what is skipped
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        switch (LA(i)) {
+        case LPAREN:
+            // a function pointer name after the type, e.g., "int (*f)(void);", is not in a function body
+            return !inTransparentMode(MODE_FUNCTION_BODY);
+
+        case TERMINATE:
+        case COMMA:
+        case EQUAL:
+        case ASSIGNMENT:
+        case OPERATORS:
+        case PERIOD:
+        case TRETURN:
+        case LBRACKET:
+        case COLON:
+            return false;
+
+        default:
+            return true;
+        }
+    }
+
+    /*
+      macro_call_declarator_scan
+
+      For macro_call_statement_start in C, the check from the token buffer, without parsing, that the "(" after the
+      name LA(1) may start a declarator, e.g., "int (*fp) D(a) (int);", a function declaration.
+    */
+    bool macro_call_declarator_scan() {
+
+        // the token after the name, past what is skipped
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        if (LA(i) != LPAREN)
+            return false;
+
+        // the token after the "("
+        ++i;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        return LA(i) == MULTOPS || LA(i) == LPAREN;
+    }
+
+    /*
+      macro_call_name_scan
+
+      For macro_call_statement_start in C, the check from the token buffer, without parsing, that the name LA(1) after
+      the call syntax of a macro is a separate statement, e.g., "A(x) b = 1;" or
+      "A(x) B(y);", and not the name of a declaration with the macro as its type, "A(x) b;". Returns false when the
+      check needs the parse, e.g., for a preprocessor line after the name.
+    */
+    bool macro_call_name_scan() {
+
+        // EOL is a token of a preprocessor line
+        if (inSkippedTokens())
+            return false;
+
+        // the token after the name, past what is skipped
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        switch (LA(i)) {
+        case LPAREN:
+        case EQUAL:
+        case ASSIGNMENT:
+        case COMMA:
+        case LBRACKET:
+        case NAME:
+        case VOID:
+        case MULTOPS:
+        case REFOPS:
+        case COLON:
+        case PERIOD:
+        case TRETURN:
+        case OPERATORS:
+        case CONST:
+        case RCURLY:
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    /*
+      scan_skip
+
+      For a check from the token buffer, the position of the first token at or after position i that is not skipped by
+      the parse, i.e., past whitespace, comments, and preprocessor lines.
+    */
+    unsigned int scan_skip(unsigned int i) {
+
+        while (true) {
+
+            if (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL) {
+                ++i;
+                continue;
+            }
+
+            // a preprocessor line, up to and including its end of line
+            if (LA(i) == PREPROC) {
+                ++i;
+                while (LA(i) != EOL && LA(i) != 1 /* EOF */)
+                    ++i;
+                continue;
+            }
+
+            return i;
+        }
+    }
+
+    /*
+      cxx_function_pointer_scan
+
+      For cxx_statement_kind_of, whether the "(" at LA(1) starts the name of a function pointer, e.g., "(*f)(int)".
+    */
+    bool cxx_function_pointer_scan() {
+
+        bool function_pointer = false;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            function_pointer_name_grammar_impl();
+            if (!failed)
+                eat_optional_macro_call_impl();
+            function_pointer = !failed && LA(1) == LPAREN;
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        return function_pointer;
+    }
+
+    /*
+      cxx_function_guess
+
+      For cxx_statement_kind_of, the token that ends a function header starting at LA(1), i.e., the name of a function
+      pointer, if any, a parameter list, and a function tail, or 0 if it is not one. The token where the header ends or
+      fails is in stop.
+    */
+    int cxx_function_guess(bool function_pointer, bool inparam, int& stop) {
+
+        int fla = 0;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            if (function_pointer)
+                function_pointer_name_grammar_impl();
+            if (!failed) {
+                int end = 0;
+                function_rest_impl(end, inparam);
+                if (!failed)
+                    fla = end;
+            }
+        } catch (...) {}
+        failed = false;
+        stop = LA(1);
+
+        inputState->guessing--;
+        rewind(start);
+
+        return fla;
+    }
+
+    /*
+      cxx_type_head_kind
+
+      For cxx_statement_start, after the keyword of a class, struct, union, or enum, a definition when a block follows
+      the head, a declaration when the head ends or does not parse, and otherwise NONE, i.e., the type of a declaration,
+      e.g., "struct A *p;", where the head is matched, with the number of "..." in packs. The declaration kind is the
+      argument.
+    */
+    STMT_TYPE cxx_type_head_kind(STMT_TYPE declaration, int& packs) {
+
+        STMT_TYPE kind = declaration;
+        bool lcurly = LA(1) == LCURLY;
+
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            cxx_type_head_rest_impl(declaration == ENUM_DECL, packs);
+            if (!failed) {
+                if (LA(1) == LCURLY || lcurly) {
+                    switch (declaration) {
+                    case CLASS_DECL:
+                        kind = CLASS_DEFN;
+                        break;
+
+                    case STRUCT_DECL:
+                        kind = STRUCT_DEFN;
+                        break;
+
+                    case UNION_DECL:
+                        kind = UNION_DEFN;
+                        break;
+
+                    default:
+                        kind = ENUM_DEFN;
+                        break;
+                    }
+                } else if (LA(1) != TERMINATE && LA(1) != COMMA) {
+                    kind = NONE;
+                }
+            }
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        // the type of a declaration continues after its head
+        packs = 0;
+        if (kind == NONE)
+            cxx_type_head_rest_impl(declaration == ENUM_DECL, packs);
+
+        return kind;
+    }
+
+    /*
+      cxx_class_after_parts
+
+      For cxx_statement_start, whether LA(1) is a class, struct, or union that is not a part of the type, i.e., after
+      other parts (the argument is false), and "class" is not a name, which a keyword before "(", "=", ";", etc. is.
+    */
+    bool cxx_class_after_parts(bool only_specifiers) {
+
+        if (LA(1) == CXX_CLASS)
+            return !only_specifiers && !keyword_name_token_set.member(next_token());
+
+        if (LA(1) == STRUCT || LA(1) == UNION)
+            return !only_specifiers;
+
+        return false;
+    }
+
+    /*
+      cxx_template_part
+
+      For cxx_statement_start, which only guesses, matches a template parameter list, e.g., "template <class T>", or if
+      it does not parse, false with the token where it fails in stop.
+    */
+    bool cxx_template_part(int& stop) {
+
+        bool matched = false;
+        int start = mark();
+
+        try {
+            template_declaration_full_impl();
+            matched = !failed;
+        } catch (...) {}
+        failed = false;
+        stop = LA(1);
+
+        // keep the position after the list by rewinding to it, which releases both marks
+        if (matched) {
+            int here = mark();
+            rewind(here);
+            rewind(here);
+        } else {
+            rewind(start);
+        }
+
+        return matched;
+    }
+
+    /*
+      declaration_check
+
+      The kind of declaration starting at LA(1), the token after its first part, the number of parts of its type, and
+      the token where it ends, by cxx_statement_start for C++, by java_statement_start for Java, by
+      csharp_statement_start for C#, and by pattern_check for other languages. For C++, a declaration where a part does
+      not parse is NONE, with the parts before it. In a parameter, the type alone is a declaration.
+    */
+    bool declaration_check(STMT_TYPE& type, int& token, int& type_count, int& after_token, bool inparam = false) {
+
+        if (inLanguage(LANGUAGE_JAVA)) {
+            java_statement_guess(inparam);
+            type = java_statement_kind;
+            token = java_statement_secondtoken;
+            type_count = java_statement_type_count;
+            after_token = java_statement_after_token;
+
+            return true;
+        }
+
+        if (inLanguage(LANGUAGE_CSHARP)) {
+            csharp_statement_guess(inparam);
+            type = csharp_statement_kind;
+            token = csharp_statement_secondtoken;
+            type_count = csharp_statement_type_count;
+            after_token = csharp_statement_after_token;
+
+            return true;
+        }
+
+        if (inLanguage(LANGUAGE_JAVASCRIPT)) {
+            type = NONE;
+            token = 0;
+            type_count = 0;
+            after_token = 0;
+            return true;
+        }
+
+        if (!inLanguage(LANGUAGE_CXX))
+            return pattern_check(type, token, type_count, after_token, inparam);
+
+        type = cxx_statement_guess(inparam) ? cxx_statement_kind : NONE;
+        token = cxx_statement_secondtoken;
+        type_count = cxx_statement_type_count;
+        after_token = cxx_statement_after_token;
+
+        return true;
+    }
+
+    /*
+      cxx_statement_guess
+
+      Whether cxx_statement_start matches at LA(1), with its kind, the number of parts of its type, the token after its
+      first part, and the token where it ends in cxx_statement_kind, cxx_statement_type_count,
+      cxx_statement_secondtoken, and cxx_statement_after_token. When it does not match, the parts before the one that
+      does not parse, the token after the first part, and the token where it stops.
+    */
+    bool cxx_statement_guess(bool inparam) {
+
+        bool matched = false;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            cxx_statement_start_impl(inparam);
+            matched = !failed;
+        } catch (...) {}
+        failed = false;
+        cxx_statement_after_token = LA(1);
+
+        inputState->guessing--;
+        rewind(start);
+
+        return matched;
+    }
+
+    /*
+      cxx_statement_kind_of
+
+      For cxx_statement_start, after the parts, the kind of C++ statement, the number of parts of its type, and the
+      token after its first part, in cxx_statement_kind, cxx_statement_type_count, and cxx_statement_secondtoken. A
+      "(" after the name is a function when a parameter list and a function tail follow. A name is a constructor in
+      its class, or when it is the same as the name before "::", and a destructor has a "~". False for what is left to
+      pattern_check(): the name of a function pointer, a macro before a class, and when the statement ends on its own
+      at a template or contextual keyword.
+    */
+    bool cxx_statement_kind_of(STMT_TYPE found, bool ended, int endstop, int parts, int pack_position, int specifiers,
+                               int attributes, int first, int secondtoken, bool isoperator, bool ismain,
+                               bool modifieroperator, bool sawtemplate, bool sawcontextual, bool sawdcolon,
+                               bool inparam) {
+
+        // found by a part, e.g., a class definition
+        if (found != NONE) {
+            cxx_statement_kind = found;
+            cxx_statement_type_count = parts;
+            cxx_statement_secondtoken = secondtoken;
+            cxx_statement_after_token = LA(1);
+
+            return true;
+        }
+
+        // all parts count when the statement ends at a part, and otherwise the name is not part of the type, except in
+        // a using declaration or after "...", e.g., "Args... args"
+        int type_count = parts;
+        if (!ended) {
+            if (inMode(MODE_USING))
+                ++type_count;
+
+            if (type_count > 1 && pack_position >= 0 && pack_position == type_count - 1)
+                ++type_count;
+
+            type_count = type_count > 1 ? type_count - 1 : 0;
+        }
+
+        // the parts of the type that are not specifiers or template parameter lists, and also not attributes
+        int types = type_count - specifiers;
+        int nonattributes = types - attributes;
+
+        // an attribute, e.g., "[[nodiscard]]", is the statement unless it is a declaration
+        STMT_TYPE kind = attributes > 0 ? GLOBAL_ATTRIBUTE : NONE;
+        int fla = 0;
+
+        // where the statement ends when it is not a function
+        int stop = endstop ? endstop : LA(1);
+
+        bool destructor = isdestructor;
+
+        // a destructor name after a type or an operator, e.g., "a * ~b", is not a declaration, and there is no
+        // declaration when the statement ends at a part, or there are no parts
+        if (!ended && parts > 0 && !(destructor && (modifieroperator || nonattributes >= 1))) {
+
+            if (
+                types > 0
+                && LA(1) != OPERATORS
+                && LA(1) != CSPEC
+                && LA(1) != MSPEC
+                && (
+                    !inMode(MODE_ACCESS_REGION)
+                    || LA(1) == 1 /* EOF */
+                    || LA(1) == TERMINATE
+                    || LA(1) == COMMA
+                    || LA(1) == BAR
+                    || LA(1) == LBRACKET
+                    || (LA(1) == LPAREN && next_token() != RPAREN)
+                    || LA(1) == LCURLY
+                    || LA(1) == EQUAL
+                    || LA(1) == IN
+                    || LA(1) == COLON
+                )
+            )
+                kind = VARIABLE;
+
+            // in a parameter, the type alone, e.g., "int" in "f(int)"
+            if (
+                inparam
+                && (
+                    LA(1) == RPAREN
+                    || LA(1) == COMMA
+                    || LA(1) == BAR
+                    || LA(1) == LBRACKET
+                    || LA(1) == EQUAL
+                    || LA(1) == IN
+                )
+            )
+                kind = VARIABLE;
+
+            bool constructor = !isoperator
+                && !ismain
+                && !destructor
+                && type_count == specifiers + attributes
+                && (
+                    (inMode(MODE_ACCESS_REGION) && !class_namestack.empty() && class_namestack.top() == namestack[0])
+                    || (inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+                    || (namestack[0] != "" && namestack[0] == namestack[1])
+                );
+
+            // the name of a function pointer, e.g., "(*f)(int)", is part of the type
+            bool function_pointer = LA(1) == LPAREN && cxx_function_pointer_scan();
+            if (function_pointer) {
+                ++type_count;
+                constructor = false;
+            }
+
+            if (function_pointer || (LA(1) == LPAREN && (nonattributes > 0 || isoperator || ismain || destructor || constructor))) {
+
+                fla = cxx_function_guess(function_pointer, inparam, stop);
+
+                // in a function body, a function declaration is a variable, e.g., "T t();"
+                if (fla != 0 && !(inTransparentMode(MODE_FUNCTION_BODY) && kind == VARIABLE && fla == TERMINATE)) {
+
+                    if (destructor)
+                        kind = DESTRUCTOR;
+                    else if (constructor && !isoperator && !ismain)
+                        kind = CONSTRUCTOR;
+                    else
+                        kind = isoperator ? OPERATOR_FUNCTION : FUNCTION;
+                }
+            }
+        } else if (!ended && parts == 0 && LA(1) == LPAREN) {
+
+            // a constructor with no parts depends on the names of an earlier statement
+            return false;
+        }
+
+        if (kind == VARIABLE && inTransparentMode(MODE_CONDITION) && stop != EQUAL)
+            kind = NONE;
+
+        // a template or contextual keyword in the type is a variable, e.g., "mutable a b;"
+        if (
+            kind == NONE
+            && (sawtemplate || (sawcontextual && type_count > 0))
+            && (
+                !keyword_name_token_set.member(stop)
+                || stop == MULTOPS
+                || stop == REFOPS
+                || stop == RVALUEREF
+                || stop == TERMINATE
+                || stop == RECORD
+            )
+        )
+            kind = VARIABLE;
+
+        if (kind == NONE && type_count == 0 && keyword_token_set.member(stop))
+            kind = SINGLE_MACRO;
+
+        // a name before a class, struct, or union is a macro, e.g., "M struct A {", unless what starts at the class is
+        // something else, which then has the name as part of its type, e.g., "M struct A *f();"
+        else if (
+            kind == NONE
+            && type_count == 1
+            && (stop == CLASS || stop == CXX_CLASS || stop == STRUCT || stop == UNION)
+        ) {
+            // the statement that starts at the class, only when the parts end there
+            if (LA(1) != stop || !cxx_statement_guess(inparam))
+                return false;
+
+            kind = cxx_statement_kind;
+            type_count = cxx_statement_type_count + 1;
+            secondtoken = cxx_statement_secondtoken;
+
+            if (
+                kind == CLASS_DECL
+                || kind == CLASS_DEFN
+                || kind == UNION_DECL
+                || kind == UNION_DEFN
+                || kind == STRUCT_DECL
+                || kind == STRUCT_DEFN
+                || kind == ENUM_DECL
+                || kind == ENUM_DEFN
+                || kind == NONE
+            ) {
+                kind = SINGLE_MACRO;
+                type_count = 1;
+            }
+        }
+
+        else if (kind == CONSTRUCTOR && fla == TERMINATE)
+            kind = CONSTRUCTOR_DECL;
+
+        else if (kind == DESTRUCTOR && fla == TERMINATE)
+            kind = DESTRUCTOR_DECL;
+
+        else if (kind == FUNCTION && (fla == TERMINATE || fla == COMMA || fla == EQUAL))
+            kind = FUNCTION_DECL;
+
+        else if (kind == OPERATOR_FUNCTION && (fla == TERMINATE || fla == COMMA || fla == EQUAL))
+            kind = OPERATOR_FUNCTION_DECL;
+
+        // a macro before a constructor
+        else if (kind == FUNCTION && fla == COLON)
+            kind = SINGLE_MACRO;
+
+        // not really a destructor
+        if (
+            kind == DESTRUCTOR_DECL
+            && ((!inTransparentMode(MODE_CLASS) && !sawdcolon) || inTransparentMode(MODE_FUNCTION_TAIL))
+        )
+            kind = EXPRESSION;
+
+        if ((kind == FUNCTION || kind == FUNCTION_DECL) && fla == COMMA && !inparam)
+            kind = VARIABLE;
+
+        if (kind == VARIABLE && type_count == specifiers + attributes)
+            ++type_count;
+
+        // specifiers alone, e.g., "static;"
+        if (
+            !inMode(MODE_FUNCTION_TAIL)
+            && kind == NONE
+            && type_count == 0
+            && (enum_preprocessing_token_set.member(first) || first == DECLTYPE)
+            && first != FINAL
+            && first != OVERRIDE
+            && stop == TERMINATE
+        ) {
+            kind = VARIABLE;
+            type_count = 1;
+        }
+
+        if (kind == NONE && first == TEMPLATE)
+            kind = GLOBAL_TEMPLATE;
+
+        // a macro before a constructor starts with its name
+        if (kind == SINGLE_MACRO && first != NAME)
+            return false;
+
+        cxx_statement_kind = kind;
+        cxx_statement_type_count = type_count;
+        cxx_statement_secondtoken = secondtoken;
+        cxx_statement_after_token = stop;
+
+        return true;
+    }
+
+    /*
+      java_function_guess
+
+      For java_statement_kind_of, the token that ends a function header starting at LA(1), i.e., a parameter list and a
+      function tail, or 0 if it is not one. The token where the header ends or fails is in stop.
+    */
+    int java_function_guess(bool inparam, int& stop) {
+
+        int fla = 0;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            int end = 0;
+            function_rest_impl(end, inparam);
+            if (!failed)
+                fla = end;
+        } catch (...) {}
+        failed = false;
+        stop = LA(1);
+
+        inputState->guessing--;
+        rewind(start);
+
+        return fla;
+    }
+
+    /*
+      java_type_head_kind
+
+      For java_statement_start, after the keyword of a class, record, interface, annotation, or enum, a definition when
+      a block follows the head, a declaration when the head ends or does not parse, and otherwise NONE, i.e., the type
+      of a declaration, where the head is matched. The declaration kind is the argument, and a record is only a
+      definition.
+    */
+    STMT_TYPE java_type_head_kind(STMT_TYPE declaration, bool is_enum, bool is_record) {
+
+        STMT_TYPE kind = declaration;
+        bool lcurly = LA(1) == LCURLY;
+
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            java_type_head_rest_impl(is_enum);
+            if (!failed) {
+                if (LA(1) == LCURLY || lcurly) {
+                    switch (declaration) {
+                    case CLASS_DECL:
+                        kind = CLASS_DEFN;
+                        break;
+
+                    case INTERFACE_DECL:
+                        kind = INTERFACE_DEFN;
+                        break;
+
+                    case ENUM_DECL:
+                        kind = ENUM_DEFN;
+                        break;
+
+                    default:
+                        break;
+                    }
+                } else if ((LA(1) != TERMINATE && LA(1) != COMMA) || is_record) {
+                    kind = NONE;
+                }
+            }
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        // the type of a declaration continues after its head
+        if (kind == NONE)
+            java_type_head_rest_impl(is_enum);
+
+        return kind;
+    }
+
+    /*
+      java_statement_guess
+
+      Whether java_statement_start matches at LA(1), with its kind, the number of parts of its type, the token after
+      its first part, and the token where it ends in java_statement_kind, java_statement_type_count,
+      java_statement_secondtoken, and java_statement_after_token. When a part does not parse, the statement ends there,
+      with the parts before it.
+    */
+    bool java_statement_guess(bool inparam) {
+
+        int first = LA(1);
+        bool matched = false;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            java_statement_start_impl(inparam);
+            matched = !failed;
+        } catch (...) {}
+        failed = false;
+
+        if (!matched)
+            java_statement_kind_of(NONE, true, java_statement_parts, java_statement_specifiers,
+                                   java_statement_attributes, first, java_statement_secondtoken, false, false,
+                                   java_statement_sawcontextual, inparam);
+
+        inputState->guessing--;
+        rewind(start);
+
+        return matched;
+    }
+
+    /*
+      java_statement_kind_of
+
+      For java_statement_start, after the parts, the kind of Java statement, the number of parts of its type, the token
+      after its first part, and the token where it ends, in java_statement_kind, java_statement_type_count,
+      java_statement_secondtoken, and java_statement_after_token. A "(" after the name is a function when a parameter
+      list and a function tail follow. A name with only specifiers and annotations before it is a constructor in the
+      block of a class, or with a specifier. When the statement ends at a part, all parts count.
+    */
+    bool java_statement_kind_of(STMT_TYPE found, bool ended, int parts, int specifiers, int attributes, int first,
+                                int secondtoken, bool endbracket, bool modifieroperator, bool sawcontextual,
+                                bool inparam) {
+
+        STMT_TYPE kind = found;
+        int type_count = parts;
+        int fla = 0;
+
+        // where the statement ends when it is not a function
+        int stop = LA(1);
+
+        if (found == NONE && !ended) {
+
+            // a "[]" after the name is not part of the type, and the name is not part of the type
+            if (endbracket)
+                --type_count;
+
+            type_count = type_count > 1 ? type_count - 1 : 0;
+
+            // the parts of the type that are not specifiers, and also not annotations
+            int types = type_count - specifiers;
+            int nonattributes = types - attributes;
+
+            bool destructor = isdestructor;
+
+            // a destructor name after a type or an operator is not a declaration
+            if (!(destructor && (modifieroperator || nonattributes >= 1))) {
+
+                if (
+                    types > 0
+                    && LA(1) != OPERATORS
+                    && LA(1) != CSPEC
+                    && LA(1) != MSPEC
+                    && (
+                        LA(1) == 1 /* EOF */
+                        || LA(1) == TERMINATE
+                        || LA(1) == COMMA
+                        || LA(1) == BAR
+                        || LA(1) == LBRACKET
+                        || (LA(1) == LPAREN && next_token() != RPAREN)
+                        || LA(1) == LCURLY
+                        || LA(1) == EQUAL
+                        || (LA(1) == COLON && inTransparentMode(MODE_CONTROL_CONDITION))
+                    )
+                )
+                    kind = VARIABLE;
+
+                // in a parameter, the type alone, e.g., "int" in "f(int)"
+                if (
+                    inparam
+                    && (
+                        LA(1) == RPAREN
+                        || LA(1) == COMMA
+                        || LA(1) == BAR
+                        || LA(1) == LBRACKET
+                        || LA(1) == EQUAL
+                    )
+                )
+                    kind = VARIABLE;
+
+                bool constructor = !destructor
+                    && type_count == specifiers + attributes
+                    && (inPrevMode(MODE_CLASS) || specifiers > 0);
+
+                if (LA(1) == LPAREN && (nonattributes > 0 || destructor || constructor)) {
+
+                    fla = java_function_guess(inparam, stop);
+
+                    // in a function body, a function declaration is a variable, and in an enum, a name with arguments
+                    // is an enum constant
+                    if (
+                        fla != 0
+                        && !(inTransparentMode(MODE_FUNCTION_BODY) && kind == VARIABLE && fla == TERMINATE)
+                        && !(inMode(MODE_ENUM) && nonattributes == 0 && (fla == COMMA || fla == TERMINATE))
+                    ) {
+                        if (destructor)
+                            kind = DESTRUCTOR;
+                        else if (constructor)
+                            kind = CONSTRUCTOR;
+                        else
+                            kind = FUNCTION;
+                    }
+                }
+            }
+        }
+
+        if (kind == VARIABLE && type_count == 0)
+            type_count = 1;
+
+        if (kind == VARIABLE && inTransparentMode(MODE_CONDITION) && stop != EQUAL)
+            kind = NONE;
+
+        // a record in the type is a variable
+        if (
+            kind == NONE
+            && sawcontextual
+            && type_count > 0
+            && (
+                !keyword_name_token_set.member(stop)
+                || stop == MULTOPS
+                || stop == REFOPS
+                || stop == TERMINATE
+            )
+        )
+            kind = VARIABLE;
+
+        if (kind == NONE && type_count == 0 && keyword_token_set.member(stop))
+            kind = SINGLE_MACRO;
+
+        // a name before a class is a macro, unless what starts at the class is something else, which then has the name as
+        // part of its type
+        else if (kind == NONE && type_count == 1 && stop == CLASS) {
+
+            if (LA(1) == stop) {
+                java_statement_guess(inparam);
+
+                kind = java_statement_kind;
+                type_count = java_statement_type_count + 1;
+                secondtoken = java_statement_secondtoken;
+
+                if (
+                    kind == CLASS_DECL
+                    || kind == CLASS_DEFN
+                    || kind == ENUM_DECL
+                    || kind == ENUM_DEFN
+                    || kind == NONE
+                ) {
+                    kind = SINGLE_MACRO;
+                    type_count = 1;
+                }
+            }
+        }
+
+        // "~" before a name, which is not a destructor
+        else if (kind == DESTRUCTOR)
+            kind = NULLOPERATOR;
+
+        else if (kind == CONSTRUCTOR && fla == TERMINATE)
+            kind = CONSTRUCTOR_DECL;
+
+        else if (kind == FUNCTION && (fla == TERMINATE || fla == COMMA || fla == EQUAL))
+            kind = FUNCTION_DECL;
+
+        // a macro before a constructor
+        else if (kind == FUNCTION && fla == COLON)
+            kind = SINGLE_MACRO;
+
+        if ((kind == FUNCTION || kind == FUNCTION_DECL) && fla == COMMA && !inparam)
+            kind = VARIABLE;
+
+        if (kind == VARIABLE && type_count == specifiers + attributes)
+            ++type_count;
+
+        // specifiers alone, e.g., "static;"
+        if (
+            !inMode(MODE_FUNCTION_TAIL)
+            && kind == NONE
+            && type_count == 0
+            && enum_preprocessing_token_set.member(first)
+            && stop == TERMINATE
+        ) {
+            kind = VARIABLE;
+            type_count = 1;
+        }
+
+        java_statement_kind = kind;
+        java_statement_type_count = type_count;
+        java_statement_secondtoken = secondtoken;
+        java_statement_after_token = stop;
+
+        return true;
+    }
+
+    /*
+      csharp_function_guess
+
+      For csharp_statement_kind_of, the token that ends a function header starting at LA(1), i.e., a parameter list and
+      a function tail, or 0 if it is not one. The token where the header ends or fails is in stop.
+    */
+    int csharp_function_guess(bool inparam, int& stop) {
+
+        int fla = 0;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            int end = 0;
+            function_rest_impl(end, inparam);
+            if (!failed)
+                fla = end;
+        } catch (...) {}
+        failed = false;
+        stop = LA(1);
+
+        inputState->guessing--;
+        rewind(start);
+
+        return fla;
+    }
+
+    /*
+      csharp_type_head_kind
+
+      For csharp_statement_start, after the keyword of a class, struct, interface, or enum, a definition when a block
+      follows the head, a declaration when the head ends or does not parse, and otherwise NONE, i.e., the type of a
+      declaration, where the head is matched. The declaration kind is the argument.
+    */
+    STMT_TYPE csharp_type_head_kind(STMT_TYPE declaration) {
+
+        STMT_TYPE kind = declaration;
+        bool lcurly = LA(1) == LCURLY;
+
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            csharp_type_head_rest_impl(declaration == ENUM_DECL);
+            if (!failed) {
+                if (LA(1) == LCURLY || lcurly) {
+                    switch (declaration) {
+                    case CLASS_DECL:
+                        kind = CLASS_DEFN;
+                        break;
+
+                    case STRUCT_DECL:
+                        kind = STRUCT_DEFN;
+                        break;
+
+                    case INTERFACE_DECL:
+                        kind = INTERFACE_DEFN;
+                        break;
+
+                    default:
+                        kind = ENUM_DEFN;
+                        break;
+                    }
+                } else if (LA(1) != TERMINATE && LA(1) != COMMA) {
+                    kind = NONE;
+                }
+            }
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        // the type of a declaration continues after its head
+        if (kind == NONE)
+            csharp_type_head_rest_impl(declaration == ENUM_DECL);
+
+        return kind;
+    }
+
+    /*
+      csharp_statement_guess
+
+      Whether csharp_statement_start matches at LA(1), with its kind, the number of parts of its type, the token after
+      its first part, and the token where it ends in csharp_statement_kind, csharp_statement_type_count,
+      csharp_statement_secondtoken, and csharp_statement_after_token. When a part does not parse, the statement ends
+      there, with the parts before it.
+    */
+    bool csharp_statement_guess(bool inparam) {
+
+        int first = LA(1);
+        bool matched = false;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            csharp_statement_start_impl(inparam);
+            matched = !failed;
+        } catch (...) {}
+        failed = false;
+
+        if (!matched)
+            csharp_statement_kind_of(NONE, true, csharp_statement_parts, csharp_statement_specifiers,
+                                     csharp_statement_attributes, first, csharp_statement_secondtoken, 0,
+                                     csharp_statement_accessor, false, false, false, false, false, inparam);
+
+        inputState->guessing--;
+        rewind(start);
+
+        return matched;
+    }
+
+    /*
+      csharp_statement_kind_of
+
+      For csharp_statement_start, after the parts, the kind of C# statement, the number of parts of its type, the token
+      after its first part, and the token where it ends, in csharp_statement_kind, csharp_statement_type_count,
+      csharp_statement_secondtoken, and csharp_statement_after_token. A property accessor, an event, and a property are
+      found after the parts. A "(" after the name is a function when a parameter list and a function tail follow. A
+      name with only specifiers and attributes before it is a constructor in the block of a class, with a specifier, or
+      when it is the same as the name before "::". When the statement ends at a part, all parts count.
+    */
+    bool csharp_statement_kind_of(STMT_TYPE found, bool ended, int parts, int specifiers, int attributes, int first,
+                                  int secondtoken, int posin, bool accessor, bool isoperator, bool ismain,
+                                  bool isevent, bool modifieroperator, bool sawdcolon, bool inparam) {
+
+        STMT_TYPE kind = found;
+        int type_count = parts;
+        int fla = 0;
+
+        // where the statement ends when it is not a function
+        int stop = LA(1);
+
+        // a property accessor, e.g., "get {" or "set;", after only specifiers and attributes
+        if (found == NONE && accessor) {
+            if (ended || (parts == attributes + specifiers + 1 && LA(1) == LCURLY))
+                kind = PROPERTY_ACCESSOR;
+            else if (parts == attributes + specifiers + 1 && LA(1) == TERMINATE)
+                kind = PROPERTY_ACCESSOR_DECL;
+        }
+
+        // a ":" after a "?" is a ternary operator
+        if (found == NONE && kind == NONE && !ended && !(LA(1) == COLON && is_qmark)) {
+
+            // "async" used as a name is not a specifier
+            if (secondtoken == ASYNC)
+                --specifiers;
+
+            // the name is not part of the type, except in a using declaration
+            if (inMode(MODE_USING))
+                ++type_count;
+
+            type_count = type_count > 1 ? type_count - 1 : 0;
+
+            // the parts of the type that are not specifiers, and also not attributes
+            int types = type_count - specifiers;
+            int nonattributes = types - attributes;
+
+            bool destructor = isdestructor;
+
+            // a destructor name after a type or an operator is not a declaration
+            if (destructor && (modifieroperator || nonattributes >= 1)) {
+                kind = NONE;
+
+            } else if (isevent) {
+                kind = EVENT_STMT;
+
+            // a property, e.g., "int A {"
+            } else if (types > 0 && LA(1) == LCURLY) {
+                kind = PROPERTY_STMT;
+
+            } else {
+                if (
+                    types > 0
+                    && LA(1) != OPERATORS
+                    && (
+                        LA(1) == 1 /* EOF */
+                        || LA(1) == TERMINATE
+                        || LA(1) == COMMA
+                        || LA(1) == LBRACKET
+                        || (LA(1) == LPAREN && next_token() != RPAREN)
+                        || LA(1) == LCURLY
+                        || LA(1) == EQUAL
+                        || LA(1) == IN
+                        || (LA(1) == COLON && inTransparentMode(MODE_CONTROL_CONDITION))
+                        || LA(1) == RBRACKET
+                    )
+                )
+                    kind = VARIABLE;
+
+                // in a parameter, the type alone, e.g., "int" in "f(int)"
+                if (
+                    inparam
+                    && (
+                        LA(1) == RPAREN
+                        || LA(1) == COMMA
+                        || LA(1) == LBRACKET
+                        || LA(1) == EQUAL
+                        || LA(1) == IN
+                        || LA(1) == RBRACKET
+                    )
+                )
+                    kind = VARIABLE;
+
+                bool constructor = !isoperator
+                    && !ismain
+                    && !destructor
+                    && type_count == specifiers + attributes
+                    && (
+                        inPrevMode(MODE_CLASS)
+                        || specifiers > 0
+                        || (namestack[0] != "" && namestack[0] == namestack[1])
+                    );
+
+                if (LA(1) == LPAREN && (nonattributes > 0 || isoperator || ismain || destructor || constructor)) {
+
+                    fla = csharp_function_guess(inparam, stop);
+
+                    // in a function body, a function declaration is a variable
+                    if (fla != 0 && !(inTransparentMode(MODE_FUNCTION_BODY) && kind == VARIABLE && fla == TERMINATE)) {
+
+                        if (destructor)
+                            kind = DESTRUCTOR;
+                        else if (constructor)
+                            kind = CONSTRUCTOR;
+                        else
+                            kind = isoperator ? OPERATOR_FUNCTION : FUNCTION;
+                    }
+                }
+            }
+        }
+
+        if (kind == VARIABLE && type_count == 0)
+            type_count = 1;
+
+        if (kind == VARIABLE && inTransparentMode(MODE_CONDITION) && stop != EQUAL)
+            kind = NONE;
+
+        // the type before an "in", e.g., "x" in "f(int x in a)"
+        if (kind == VARIABLE && posin)
+            type_count = posin - 1;
+
+        else if (kind == NONE && type_count == 0 && keyword_token_set.member(stop))
+            kind = SINGLE_MACRO;
+
+        // a name before a class or struct is a macro, unless what starts at the class is something else, which then has
+        // the name as part of its type
+        else if (kind == NONE && type_count == 1 && (stop == CLASS || stop == STRUCT)) {
+
+            if (LA(1) == stop) {
+                csharp_statement_guess(inparam);
+
+                kind = csharp_statement_kind;
+                type_count = csharp_statement_type_count + 1;
+                secondtoken = csharp_statement_secondtoken;
+
+                if (
+                    kind == CLASS_DECL
+                    || kind == CLASS_DEFN
+                    || kind == STRUCT_DECL
+                    || kind == STRUCT_DEFN
+                    || kind == ENUM_DECL
+                    || kind == ENUM_DEFN
+                    || kind == NONE
+                ) {
+                    kind = SINGLE_MACRO;
+                    type_count = 1;
+                }
+            }
+        }
+
+        else if (kind == CONSTRUCTOR && fla == TERMINATE)
+            kind = CONSTRUCTOR_DECL;
+
+        else if (kind == DESTRUCTOR && fla == TERMINATE)
+            kind = DESTRUCTOR_DECL;
+
+        else if (kind == FUNCTION && (fla == TERMINATE || fla == COMMA || fla == EQUAL))
+            kind = FUNCTION_DECL;
+
+        else if (kind == OPERATOR_FUNCTION && (fla == TERMINATE || fla == COMMA || fla == EQUAL))
+            kind = OPERATOR_FUNCTION_DECL;
+
+        // a macro before a constructor
+        else if (kind == FUNCTION && fla == COLON)
+            kind = SINGLE_MACRO;
+
+        // not really a destructor
+        if (
+            kind == DESTRUCTOR_DECL
+            && ((!inTransparentMode(MODE_CLASS) && !sawdcolon) || inTransparentMode(MODE_FUNCTION_TAIL))
+        )
+            kind = EXPRESSION;
+
+        if ((kind == FUNCTION || kind == FUNCTION_DECL) && fla == COMMA && !inparam)
+            kind = VARIABLE;
+
+        if (kind == VARIABLE && type_count == specifiers + attributes)
+            ++type_count;
+
+        // specifiers alone, e.g., "static;"
+        if (
+            !inMode(MODE_FUNCTION_TAIL)
+            && kind == NONE
+            && type_count == 0
+            && enum_preprocessing_token_set.member(first)
+            && stop == TERMINATE
+        ) {
+            kind = VARIABLE;
+            type_count = 1;
+        }
+
+        // a delegate type, e.g., "delegate void D(int a);" or "public delegate void D(int a);"
+        if (kind == FUNCTION_DECL && fla == TERMINATE && first == DELEGATE) {
+            type_count -= 1;
+            kind = DELEGATE_TYPE;
+        } else if (
+            kind == FUNCTION_DECL
+            && fla == TERMINATE
+            && secondtoken == DELEGATE
+            && (first == PUBLIC || first == PRIVATE || first == PROTECTED)
+        ) {
+            type_count -= 2;
+            kind = DELEGATE_TYPE;
+        }
+
+        csharp_statement_kind = kind;
+        csharp_statement_type_count = type_count;
+        csharp_statement_secondtoken = secondtoken;
+        csharp_statement_after_token = stop;
+
+        return true;
+    }
+
+    /*
+      call_other_scan
+
+      For call_other_start, the check from the token buffer, without parsing, that the name LA(1) is followed by a "("
+      that does not start a declarator, i.e., not "(*", "((", or a parenthesized name, e.g., "guard(mvm)(mvm);", unless
+      an operator or arguments that are not parameters follow it, e.g., "f(a) + g(b);" or "guard(mutex)(&lock);".
+    */
+    bool call_other_scan() {
+
+        // the token after the name
+        unsigned int i = scan_skip(2);
+
+        // a CUDA kernel call, e.g., "f<<<1>>>()"
+        if (LA(i) == CUDA)
+            return true;
+
+        if (LA(i) != LPAREN)
+            return false;
+
+        // the token after the "("
+        i = scan_skip(i + 1);
+
+        if (LA(i) == MULTOPS || LA(i) == LPAREN)
+            return false;
+
+        if (LA(i) != NAME)
+            return true;
+
+        // the token after the name in the "("
+        i = scan_skip(i + 1);
+
+        if (LA(i) != RPAREN)
+            return true;
+
+        // after the parenthesized name
+        i = scan_skip(i + 1);
+
+        if (LA(i) == OPERATORS)
+            return true;
+
+        if (LA(i) != LPAREN)
+            return false;
+
+        i = scan_skip(i + 1);
+
+        return LA(i) == OPERATORS || LA(i) == REFOPS || LA(i) == CONSTANTS || LA(i) == STRING_START;
+    }
+
+    // the number of parts of the type of a general declaration, and how many are not specifiers, found by the
+    // syntactic predicate
+    int declaration_general_type_count = 0;
+    int declaration_general_type_parts = 0;
+    int declaration_general_specifiers = 0;
+
+    // the kind of C++ statement, the number of parts of its type, and the token after its first part, found by the
+    // syntactic predicate
+    STMT_TYPE cxx_statement_kind = NONE;
+    int cxx_statement_type_count = 0;
+    int cxx_statement_secondtoken = 0;
+    int cxx_statement_after_token = 0;
+
+    // the kind of Java statement, the number of parts of its type, the token after its first part, and the token where
+    // it ends, found by the syntactic predicate
+    STMT_TYPE java_statement_kind = NONE;
+    int java_statement_type_count = 0;
+    int java_statement_secondtoken = 0;
+    int java_statement_after_token = 0;
+
+    // the parts of a Java statement before the one being matched, for when that part does not parse
+    int java_statement_parts = 0;
+    int java_statement_specifiers = 0;
+    int java_statement_attributes = 0;
+    bool java_statement_sawcontextual = false;
+
+    // the kind of C# statement, the number of parts of its type, the token after its first part, and the token where
+    // it ends, found by the syntactic predicate
+    STMT_TYPE csharp_statement_kind = NONE;
+    int csharp_statement_type_count = 0;
+    int csharp_statement_secondtoken = 0;
+    int csharp_statement_after_token = 0;
+
+    // the parts of a C# statement before the one being matched, for when that part does not parse
+    int csharp_statement_parts = 0;
+    int csharp_statement_specifiers = 0;
+    int csharp_statement_attributes = 0;
+    bool csharp_statement_accessor = false;
+
+    /*
+      declaration_general_name_scan
+
+      For declaration_general_start, the check from the token buffer, without parsing, that LA(1) is the name of the
+      variable, i.e., a name, or a word that is a name in C, e.g., "line", followed by "[", ";", "=", or ",".
+    */
+    bool declaration_general_name_scan() {
+
+        // a name, or a word that is a name in C, e.g., "line" or "define", or "__weak" or "__strong" as the last word
+        if (!c_name_token(LA(1)) || LA(1) == MAIN)
+            return false;
+
+        // the token after the name, past what is skipped
+        unsigned int i = scan_skip(2);
+
+        // in Objective-C, the name may be before the "in" of a "for", e.g., "for (int p in a)"
+        return LA(i) == LBRACKET || LA(i) == TERMINATE || LA(i) == EQUAL || LA(i) == COMMA || LA(i) == LCURLY
+            || LA(i) == 1 /* EOF */ || (inLanguage(LANGUAGE_OBJECTIVE_C) && LA(i) == IN);
+    }
+
+    /*
+      property_type_guess
+
+      For an Objective-C property declaration, the number of parts of the type by property_type_start, in
+      declaration_general_type_count. Where a part does not parse, the parts before it.
+    */
+    bool property_type_guess() {
+
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            property_type_start_impl();
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        return true;
+    }
+
+    /*
+      property_name_scan
+
+      For property_type_start, the check from the token buffer, without parsing, that LA(1) is the name of the property,
+      i.e., a name followed by what may be after the name in a declaration.
+    */
+    bool property_name_scan() {
+
+        if (!c_name_token(LA(1)))
+            return false;
+
+        // the token after the name, past what is skipped
+        unsigned int i = scan_skip(2);
+
+        return LA(i) == LPAREN || LA(i) == LBRACKET || LA(i) == TERMINATE || LA(i) == EQUAL || LA(i) == COMMA
+            || LA(i) == COLON || LA(i) == LCURLY || LA(i) == C_ATTRIBUTE || LA(i) == 1 /* EOF */;
+    }
+
+    /*
+      property_pointer_scan
+
+      For property_type_start, the check from the token buffer, without parsing, that LA(1) is a name before a block or
+      function pointer, e.g., "T" in "T (^handler)(int);".
+    */
+    bool property_pointer_scan() {
+
+        if (LA(1) != NAME)
+            return false;
+
+        unsigned int i = scan_skip(2);
+        if (LA(i) != LPAREN)
+            return false;
+
+        i = scan_skip(i + 1);
+
+        return LA(i) == MULTOPS || LA(i) == BLOCKOP;
+    }
+
+    /*
+      index_token_scan
+
+      For declaration_index and single_macro_index_start, the check from the token buffer, without parsing, that the
+      index starting at LA(1) has the token inside it.
+    */
+    bool index_token_scan(int token) {
+
+        int depth = 0;
+        for (unsigned int i = 1; ; ++i) {
+            switch (LA(i)) {
+            case LBRACKET:
+                ++depth;
+                break;
+
+            case RBRACKET:
+                if (--depth == 0)
+                    return false;
+                break;
+
+            case TERMINATE:
+            case LCURLY:
+            case RCURLY:
+            case 1 /* EOF */:
+                return false;
+
+            default:
+                if (LA(i) == token)
+                    return true;
+                break;
+            }
+        }
+    }
+
+    /*
+      index_struct_cast_scan
+
+      For single_macro_index_start, the check from the token buffer, without parsing, that the index starting at LA(1)
+      has a "(" followed by "struct" that is not after "sizeof", i.e., a cast, e.g., "[sizeof(((struct s *)0)->x)]".
+    */
+    bool index_struct_cast_scan() {
+
+        int depth = 0;
+        int previous = 0;
+        for (unsigned int i = 1; ; ++i) {
+            switch (LA(i)) {
+            case LBRACKET:
+                ++depth;
+                break;
+
+            case RBRACKET:
+                if (--depth == 0)
+                    return false;
+                break;
+
+            case STRUCT:
+                if (previous == LPAREN && LA(i - 2) != SIZEOF)
+                    return true;
+                break;
+
+            case TERMINATE:
+            case LCURLY:
+            case RCURLY:
+            case 1 /* EOF */:
+                return false;
+
+            default:
+                break;
+            }
+
+            if (!whitespace_token_set.member((unsigned int) LA(i)))
+                previous = LA(i);
+        }
+    }
+
+    /*
+      c_name_token
+
+      Whether the token is a name in C: a name, "main", or a word that is a name in C, e.g., "line" or "define", or
+      "__weak" or "__strong", or in Objective-C, "import".
+    */
+    bool c_name_token(int token) {
+
+        switch (token) {
+        case NAME:
+        case MAIN:
+        case IMPORT:
+        case WEAK:
+        case STRONG:
+        case INCLUDE:
+        case DEFINE:
+        case ELIF:
+        case ENDIF:
+        case ERRORPREC:
+        case IFDEF:
+        case IFNDEF:
+        case LINE:
+        case PRAGMA:
+        case UNDEF:
+        case WARNING:
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    /*
+      expression_other_scan
+
+      For expression_other_start, whether the first token LA(1) of a C statement cannot start a type, e.g., "sizeof",
+      a character literal, or ".".
+    */
+    bool expression_other_scan() {
+
+        if (!inLanguage(LANGUAGE_C))
+            return false;
+
+        switch (LA(1)) {
+        case PERIOD:
+        case TRETURN:
+        case LCURLY:
+        case LBRACKET:
+        case EQUAL:
+        case REFOPS:
+        case DOTDOTDOT:
+        case CHAR_START:
+        case LITERAL_TRUE:
+        case LITERAL_FALSE:
+        case SIZEOF:
+        case ALIGNOF:
+        case GENERIC_SELECTION:
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    // the token after the first specifier of a statement of specifiers before call syntax, found by the syntactic
+    // predicate
+    int specifier_call_secondtoken = 0;
+
+    // the element of a struct or union definition after specifiers, SSTRUCT or SUNION, found by the syntactic predicate
+    int type_definition_specifier_element = 0;
+
+    // the kind of a general function, FUNCTION or FUNCTION_DECL, found by the syntactic predicate
+    int function_general_kind = 0;
+
+    /*
+      function_pointer_scan
+
+      For function_pointer_declaration_start, the check from the token buffer, without parsing, that the first "(" of
+      the statement, before a ";", "{", "=", or "}", may start a function pointer name, i.e., "(" followed by a name, a
+      "*", a "(", or an attribute.
+    */
+    bool function_pointer_scan() {
+
+        // the first "("
+        unsigned int i = 1;
+        while (LA(i) != LPAREN) {
+            if (LA(i) == TERMINATE || LA(i) == LCURLY || LA(i) == RCURLY || LA(i) == EQUAL || LA(i) == 1 /* EOF */)
+                return false;
+            ++i;
+        }
+
+        i = scan_skip(i + 1);
+
+        // a block pointer name starts with a "^", e.g., "void (^handler)(int);"
+        return LA(i) == NAME || LA(i) == MULTOPS || LA(i) == BLOCKOP || LA(i) == LPAREN || LA(i) == C_ATTRIBUTE;
+    }
+
+    /*
+      function_pointer_list_scan
+
+      For function_pointer_declaration_start, the check from the token buffer, without parsing, that all declarators after
+      the "," LA(1) are function pointers or functions, e.g., ", (*g)(char)", ", *(*g)(char)", or ", g(char)".
+    */
+    bool function_pointer_list_scan() {
+
+        if (LA(1) != COMMA)
+            return false;
+
+        int depth = 0;
+        for (unsigned int i = 1; ; i = scan_skip(i + 1)) {
+            switch (LA(i)) {
+            case LPAREN:
+                ++depth;
+                break;
+
+            case RPAREN:
+                --depth;
+                break;
+
+            case COMMA:
+                {
+                    if (depth > 0)
+                        break;
+
+                    unsigned int next = scan_skip(i + 1);
+                    while (LA(next) == MULTOPS)
+                        next = scan_skip(next + 1);
+                    if (LA(next) == NAME)
+                        next = scan_skip(next + 1);
+                    if (LA(next) != LPAREN)
+                        return false;
+                }
+                break;
+
+            case TERMINATE:
+            case EQUAL:
+                return true;
+
+            case LCURLY:
+            case RCURLY:
+            case 1 /* EOF */:
+                return false;
+            }
+        }
+    }
+
+    /*
+      initialization_expression_scan
+
+      For a C "for" initialization, the check from the token buffer, without parsing, that it is an expression, e.g.,
+      "i = 0", "++i", or "(a)": it starts with an operator, "(", or a constant, or with a name followed by an
+      assignment, an operator, "(", ",", ";", or ")".
+    */
+    bool initialization_expression_scan() {
+
+        switch (LA(1)) {
+        case OPERATORS:
+        case LPAREN:
+        case CONSTANTS:
+            return true;
+
+        case NAME:
+            break;
+
+        default:
+            return false;
+        }
+
+        switch (LA(scan_skip(2))) {
+        case EQUAL:
+        case ASSIGNMENT:
+        case OPERATORS:
+        case LPAREN:
+        case COMMA:
+        case TERMINATE:
+        case RPAREN:
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    /*
+      kr_parameter_guess
+
+      For C K&R parameters, whether kr_parameter_check matches, run only in a function tail.
+    */
+    bool kr_parameter_guess() {
+
+        bool matched = true;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            kr_parameter_check_impl();
+            if (failed) {
+                failed = false;
+                matched = false;
+            }
+        } catch (...) {
+            matched = false;
+        }
+
+        rewind(start);
+        inputState->guessing--;
+
+        return matched;
+    }
+
+    /*
+      condition_declaration_scan
+
+      For condition_declaration_check, the check from the token buffer, without parsing, that the condition has a "="
+      outside of any parentheses or brackets, which a declaration in a condition must have.
+    */
+    bool condition_declaration_scan() {
+
+        int depth = 0;
+        for (unsigned int i = 1; ; ++i) {
+            switch (LA(i)) {
+            case LPAREN:
+            case LBRACKET:
+                ++depth;
+                break;
+
+            case RPAREN:
+            case RBRACKET:
+                if (depth == 0)
+                    return false;
+                --depth;
+                break;
+
+            case EQUAL:
+                if (depth == 0)
+                    return true;
+                break;
+
+            case TERMINATE:
+            case LCURLY:
+            case RCURLY:
+            case 1 /* EOF */:
+                return false;
+
+            default:
+                break;
+            }
+        }
+    }
+
+    /*
+      parameter_simple_name_scan
+
+      For parameter_simple_check, the check from the token buffer, without parsing, that LA(1) is the name of the
+      parameter, i.e., a name or "main" followed by ",", ")", ";" (a K&R parameter), or "=" (a default argument).
+    */
+    bool parameter_simple_name_scan() {
+
+        if (LA(1) != NAME && LA(1) != MAIN)
+            return false;
+
+        unsigned int i = scan_skip(2);
+
+        return LA(i) == COMMA || LA(i) == RPAREN || LA(i) == TERMINATE || LA(i) == EQUAL;
+    }
+
+    // the number of names in the type of a declaration with an attribute macro, found by the syntactic predicate
+    int declaration_attribute_type_count = 0;
+
+    /*
+      declaration_attribute_scan
+
+      For declaration_attribute_start, the check from the token buffer, without parsing, that the name LA(1) is
+      followed by an argument list that starts with a constant or a string, e.g., "__aligned(8)" or "SEC(\"license\")",
+      which is not a parameter list.
+    */
+    bool declaration_attribute_scan() {
+
+        // the token after the name, past what is skipped
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        if (LA(i) != LPAREN)
+            return false;
+
+        // the token after the "("
+        ++i;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        return LA(i) == CONSTANTS || LA(i) == STRING_START;
+    }
+
+    /*
+      declaration_attribute_kr_scan
+
+      For declaration_attribute_start, the check from the token buffer, without parsing, that the name LA(1) is
+      followed by a list of names, e.g., "(a, b)", as for a K&R function.
+    */
+    bool declaration_attribute_kr_scan() {
+
+        // the token after the name, past what is skipped
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        if (LA(i) != LPAREN)
+            return false;
+
+        // the first token in the "("
+        ++i;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        if (LA(i) != NAME)
+            return false;
+
+        // the token after the first name
+        ++i;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        return LA(i) == COMMA || LA(i) == RPAREN;
+    }
     bool notdestructor = false;
     bool operatorname = false;
     std::stack<std::string> class_namestack;
@@ -886,10 +2727,277 @@ public:
     TokenPosition prevTokenPosition;
     int last_consumed = -1;
     int last_consumed_guessing_mode = -1;
+
+    /*
+      call_success_type
+
+      Type of a call check when the call syntax succeeded, from the token after the call.
+    */
+    CALL_TYPE call_success_type(int postcalltoken, int save_first) {
+
+        // call syntax succeeded
+        CALL_TYPE type = CALL;
+
+        // call syntax succeeded, however post-call token is not legitimate
+        if (
+            isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && (
+                (
+                    (
+                        !inLanguage(LANGUAGE_OBJECTIVE_C)
+                        || !inTransparentMode(MODE_OBJECTIVE_C_CALL)
+                    )
+                    && (
+                        keyword_token_set.member(postcalltoken)
+                        || postcalltoken == NAME
+                        || postcalltoken == VOID
+                    )
+                )
+                || (
+                    !inLanguage(LANGUAGE_CSHARP)
+                    && postcalltoken == LCURLY
+                )
+                || postcalltoken == EXTERN
+                || postcalltoken == STRUCT
+                || postcalltoken == UNION
+                || postcalltoken == CLASS
+                || postcalltoken == CXX_CLASS
+                || (
+                    !inLanguage(LANGUAGE_CSHARP)
+                    && !inTransparentMode(MODE_INTERNAL_END_CURLY)
+                    && postcalltoken == RCURLY
+                )
+                || postcalltoken == TEMPLATE
+                || postcalltoken == INLINE
+                || postcalltoken == PUBLIC
+                || postcalltoken == PRIVATE
+                || postcalltoken == PROTECTED
+                || postcalltoken == SIGNAL
+                || postcalltoken == ATREQUIRED
+                || postcalltoken == ATOPTIONAL
+                || postcalltoken == STATIC
+                || postcalltoken == CONST
+            )
+            && (save_first != DECLTYPE)
+        )
+            type = MACRO;
+
+        if (inLanguage(LANGUAGE_CSHARP) && (postcalltoken == LAMBDA || postcalltoken == EQUAL))
+            type = NOCALL;
+
+        return type;
+    }
+
+    /*
+      call_failed_type
+
+      Type of a call check when the call syntax failed.
+    */
+    CALL_TYPE call_failed_type(int argumenttoken, int postcalltoken, int secondtoken) {
+
+        CALL_TYPE type = NOCALL;
+
+        if (isoption(parser_options, SRCML_PARSER_OPTION_CPP) && argumenttoken != 0 && postcalltoken == 0)
+            type = MACRO;
+
+        // single macro call followed by statement_cfg
+        else if (
+            isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && secondtoken != -1
+            && (
+                keyword_token_set.member(secondtoken)
+                || secondtoken == LCURLY
+                || secondtoken == 1 /* EOF */
+                || secondtoken == PUBLIC
+                || secondtoken == PRIVATE
+                || secondtoken == PROTECTED
+            )
+        )
+            type = MACRO;
+
+        return type;
+    }
+
+    /*
+      call_scan
+
+      For perform_call_check() in C and C++, the check from the token buffer, without parsing,
+      for a name that is not followed by anything that is part of a name or a call, where the
+      call syntax fails. Returns the token after the name, or 0 when the token buffer is not enough.
+    */
+    int call_scan() {
+
+        if (getLanguage() != LANGUAGE_C && getLanguage() != LANGUAGE_CXX)
+            return 0;
+
+        // EOL is a token of a preprocessor line
+        if (inSkippedTokens())
+            return 0;
+
+        if (LA(1) != NAME || LT(1)->getText() == "operator"sv)
+            return 0;
+
+        // the token after the name, past what is skipped
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+            ++i;
+
+        const int token = LA(i);
+        switch (token) {
+        case TERMINATE:
+        case COMMA:
+        case RPAREN:
+        case RBRACKET:
+        case RCURLY:
+        case EQUAL:
+        case ASSIGNMENT:
+        case OPERATORS:
+        case QMARK:
+        case COLON:
+            return token;
+
+        default:
+            return 0;
+        }
+    }
+
+    /*
+      ternary_scan
+
+      For perform_ternary_check() in C and C++, the check from the token buffer, without parsing.
+      Returns the position of the token that ends the check when the check is certainly not a ternary,
+      with whether a "?" is in a pair, or 0 when the token buffer is not enough, e.g., for a
+      preprocessor line, a template, or a lambda.
+    */
+    unsigned int ternary_scan(bool& qmark) {
+
+        if (getLanguage() != LANGUAGE_C && getLanguage() != LANGUAGE_CXX)
+            return 0;
+
+        // EOL is a token of a preprocessor line
+        if (inSkippedTokens())
+            return 0;
+
+        qmark = false;
+        const bool cpp = getLanguage() == LANGUAGE_CXX;
+
+        // depth of the "()" or "[]" pair the check starts, where other pairs are any tokens
+        int depth = 0;
+        int open = 0;
+        int close = 0;
+
+        // ".", "->", or "::" after a name of a compound name, as compound_name_c and compound_name_cpp
+        bool member = false;
+        bool inName = false;
+        for (unsigned int i = 1; i < 4096; ++i) {
+
+            const int token = LA(i);
+
+            // a name follows ".", "->", and "::" in a compound name, otherwise compound_name_inner may stop, e.g., "x->~T()", "x->main"
+            if (member && !skip_tokens_set.member((unsigned int) token) && token != NAME)
+                return 0;
+
+            // a compound name is only of NAMEs, and ends at any other token
+            if (depth == 0 && token != NAME && !skip_tokens_set.member((unsigned int) token)) {
+                if (identifier_list_tokens_set.member((unsigned int) token))
+                    return 0;
+                if (token != PERIOD && token != TRETURN && token != DCOLON && (!cpp || (token != MPDEREF && token != DOTDEREF)))
+                    inName = false;
+            }
+
+            switch (token) {
+
+            // parsed specially, or as more than tokens
+            case 1:
+            case PREPROC:
+            case MACRO_NAME:
+            case C_ATTRIBUTE:
+            case VISUAL_CXX_ASM:
+                return 0;
+
+            // names that compound_name_inner may stop at, e.g., a CUDA kernel call, and "operator", which is a NAME in C
+            case OPERATOR:
+            case TEMPOPS:
+            case DESTOP:
+            case CUDA:
+                if (depth == 0)
+                    return 0;
+                break;
+
+            // in C, ".*" and "->*" are not in a compound name
+            case PERIOD:
+            case TRETURN:
+            case DCOLON:
+            case MPDEREF:
+            case DOTDEREF:
+                if (depth == 0) {
+                    if (token == DCOLON && (!cpp || !inName))
+                        return 0;
+                    if (!cpp && (token == MPDEREF || token == DOTDEREF)) {
+                        inName = false;
+                        break;
+                    }
+                    member = inName;
+                }
+                break;
+
+            case NAME:
+                if (depth == 0) {
+                    if (LT(i)->getText() == "operator"sv)
+                        return 0;
+                    member = false;
+                    inName = true;
+                }
+                break;
+
+            case LCURLY:
+                if (depth == 0)
+                    return 0;
+                break;
+
+            case LPAREN:
+            case LBRACKET:
+                if (depth == 0) {
+                    open = token;
+                    close = token == LPAREN ? RPAREN : RBRACKET;
+                }
+                if (token == open)
+                    ++depth;
+                break;
+
+            case RPAREN:
+            case RBRACKET:
+                if (depth == 0)
+                    return i;
+                if (token == close)
+                    --depth;
+                break;
+
+            // a "?" in a pair is a qmark of the pair
+            case QMARK:
+                if (depth == 0)
+                    return 0;
+                qmark = true;
+                break;
+
+            case TERMINATE:
+            case COMMA:
+            case COLON:
+            case EQUAL:
+            case ASSIGNMENT:
+            case RCURLY:
+                if (depth == 0)
+                    return i;
+                break;
+
+            default:
+                break;
+            }
+        }
+
+        return 0;
+    }
     bool wait_terminate_post = false;
-    bool cppif_duplicate = false;
-    size_t number_finishing_elements = 0;
-    std::vector<std::pair<srcMLState::MODE_TYPE, std::stack<int>>> finish_elements_add;
     std::deque<char> lparen_types_py;
     std::deque<char> lparen_types_js;
     std::deque<char> lcurly_types_js;
@@ -972,7 +3080,10 @@ public:
     // sets to the current token in the output token stream
     void setTokenPosition(TokenPosition& tp) {
         tp.token = CurrentToken();
-        tp.sp = &(currentState().openelements.top());
+        tp.states = &st;
+        tp.elements = &elements;
+        tp.depth = st.size() - 1;
+        tp.pos = elementCount() - 1;
     }
 
     void endAllModes();
@@ -2414,18 +4525,3026 @@ keyword_statements[] { ENTRY_DEBUG } :
   Basically we have an identifier and we do not know yet whether it starts an expression,
   function definition, function declaration, or even a label.
 */
-pattern_statements[] {
+pattern_statements[] { ENTRY_DEBUG } :
+        { inLanguage(LANGUAGE_CXX) }?
+        cxx_pattern_statements |
+
+        { inLanguage(LANGUAGE_JAVA) }?
+        java_pattern_statements |
+
+        { inLanguage(LANGUAGE_CSHARP) }?
+        csharp_pattern_statements |
+
+        pattern_statements_simple
+;
+
+/*
+  csharp_pattern_statements
+
+  C# statements, declarations, and definitions that must be matched by pattern.
+*/
+csharp_pattern_statements[] { ENTRY_DEBUG } :
+        // a C# declaration, definition, or other statement that starts with a type or a name, e.g.,
+        // "public static void Main(string[] args) {", "List<int> a = b;", "class A : B {", "int P { get; }", or "f(x);"
+        (csharp_statement_start[false])=>
+        pattern_statement_kind[csharp_statement_kind, csharp_statement_type_count, csharp_statement_secondtoken] |
+
+        // a statement where a part of the type does not parse, which ends there, e.g., "a[i] = b;"
+        { !csharp_statement_guess(false) }?
+        pattern_statement_kind[csharp_statement_kind, csharp_statement_type_count, csharp_statement_secondtoken]
+;
+
+/*
+  java_pattern_statements
+
+  Java statements, declarations, and definitions that must be matched by pattern.
+*/
+java_pattern_statements[] { ENTRY_DEBUG } :
+        // a Java declaration, definition, or other statement that starts with a type or a name, e.g.,
+        // "public static void main(String[] args) {", "List<String> a = b;", "class A extends B {", or "f(x);"
+        (java_statement_start[false])=>
+        pattern_statement_kind[java_statement_kind, java_statement_type_count, java_statement_secondtoken] |
+
+        // a statement where a part of the type does not parse, which ends there, e.g., "a[i] = b;"
+        { !java_statement_guess(false) }?
+        pattern_statement_kind[java_statement_kind, java_statement_type_count, java_statement_secondtoken]
+;
+
+/*
+  cxx_pattern_statements
+
+  C++ statements, declarations, and definitions that must be matched by pattern.
+*/
+cxx_pattern_statements[] { ENTRY_DEBUG } :
+        // a C++ declaration, definition, or other statement that starts with a type or a name, e.g.,
+        // "typename T::type x;", "template <class T> void f(T t) {", "A(int a) : b(a) {", "struct A : B {",
+        // "public:", "using namespace std;", or "f(x);"
+        (cxx_statement_start[false])=>
+        pattern_statement_kind[cxx_statement_kind, cxx_statement_type_count, cxx_statement_secondtoken] |
+
+        // a template parameter list before a declaration that does not parse, e.g., a type with "sizeof...(T)" in a
+        // template argument
+        (cxx_template_start)=>
+        template_declaration |
+
+        // an attribute before a declaration that does not parse, e.g., "[[maybe_unused]]" before a name with a keyword
+        (cxx_attribute_start)=>
+        attribute_cpp |
+
+        pattern_statements_simple
+;
+
+/*
+  cxx_attribute_start
+
+  The start of a C++ statement with an attribute, e.g., "[[maybe_unused]]".
+*/
+cxx_attribute_start[] { ENTRY_DEBUG } :
+        { LA(1) == LBRACKET && next_token() == LBRACKET }?
+        attribute_cpp
+;
+
+/*
+  cxx_template_start
+
+  The start of a C++ template declaration, i.e., a template parameter list.
+*/
+cxx_template_start[] { ENTRY_DEBUG } :
+        { LA(1) == TEMPLATE }?
+        template_declaration_full
+;
+
+/*
+  pattern_statements_simple
+
+  Statements, declarations, and definitions that must be matched by pattern, by syntactic predicates for each kind.
+*/
+pattern_statements_simple[] { ENTRY_DEBUG } :
+        // an Objective-C access specifier or protocol section, e.g., "@private" or "@optional"
+        {
+            inLanguage(LANGUAGE_OBJECTIVE_C)
+            && (
+                LA(1) == PUBLIC
+                || LA(1) == PRIVATE
+                || LA(1) == PROTECTED
+                || LA(1) == ATREQUIRED
+                || LA(1) == ATOPTIONAL
+            )
+        }?
+        access_specifier_region |
+
+        // struct, union, or enum definition
+        (type_definition_simple_check)=>
+        type_definition_simple |
+
+        // struct or union declaration
+        (type_declaration_simple_check)=>
+        type_declaration_simple |
+
+        // variable declaration, function definition, or function declaration
+        (declaration_simple)=>
+        declaration_simple |
+
+        // call
+        (call_statement_start)=>
+        call_statement |
+
+        // macro call
+        (macro_call_statement_start)=>
+        macro_call_statement |
+
+        // expression, e.g., an assignment
+        (expression_statement_start)=>
+        expression_statement_simple |
+
+        // a specifier followed by call syntax and nothing else, e.g. "static DEFINE_SPINLOCK(lock);", never a
+        // declaration (that needs a declarator name after the type, not "("), so an expression statement, with the
+        // specifier marked up as stray
+        (static_call_expression_start)=>
+        expression_statement_simple |
+
+        // label
+        (label_statement_simple)=>
+        label_statement_simple |
+
+        // enum constant, last since it is only in an enum
+        (enum_constant_simple_check)=>
+        enum_constant_simple |
+
+        // macro call with arguments that are not expressions, last since only what is left pays for the call check
+        (macro_call_other_start)=>
+        macro_call_statement |
+
+        // expression starting with an indexed name, e.g., "a[i]->b = c;"
+        (expression_index_start)=>
+        expression_statement_simple |
+
+        // function pointer declaration, e.g., "int (*fp)(int);"
+        (function_pointer_declaration_start)=>
+        function_pointer_declaration |
+
+        // label named "error", e.g., "error:"
+        (label_error_statement)=>
+        label_error_statement |
+
+        // call of a function named "error", e.g., "error(\"m\");"
+        (call_error_start)=>
+        call_statement |
+
+        // declaration with an attribute macro, e.g., "u32 type __aligned(8);"
+        (declaration_attribute_start)=>
+        declaration_attribute |
+
+        // call that is not only a name and call syntax, e.g., "guard(mutex)(&lock);"
+        (call_other_start)=>
+        call_other |
+
+        // variable declaration with a type of any parts, e.g., "static __iomem u32 *p;"
+        (declaration_general_start)=>
+        declaration_general |
+
+        // function declaration or definition with a type of any parts, e.g., "static void f(int x) __attr(a) {"
+        (function_general_start)=>
+        function_general |
+
+        // variable declaration with a parenthesized list after the name, e.g., "int f(), x;" or "T t(a);" in a function body
+        (declaration_paren_start)=>
+        declaration_general |
+
+        // struct or union definition after specifiers, e.g., "static const struct { int a; } x[] = { ... };"
+        (type_definition_specifier_check)=>
+        type_definition_specifier |
+
+        // statement that cannot start with a type, e.g., "sizeof(x);" or "'c';"
+        (expression_other_start)=>
+        expression_other |
+
+        // a specifier alone, e.g., "static;"
+        (declaration_specifier_only_start)=>
+        declaration_specifier_only |
+
+        // specifiers before call syntax, e.g., "static DEFINE_PER_CPU(T, x) = v;", which is not a declaration
+        (specifier_call_start)=>
+        specifier_call |
+
+        // a name or "asm" before "volatile", e.g., "asm_inline volatile (...)" or "__asm__ __volatile__ goto (...)"
+        (asm_volatile_start)=>
+        specifier_call |
+
+        // a name before a block, e.g., "BTREE_TYPE_HEAD { ... };", or before "const" and a struct or union, e.g.,
+        // "__bpf_kfunc const struct x *f(void) {"
+        (name_other_start)=>
+        specifier_call |
+
+        // extern block, e.g., "extern "C" { ... }"
+        (extern_block_start)=>
+        extern_definition |
+
+        // macro before a struct or union, e.g., "MACRO struct { } u;"
+        (macro_before_struct_start)=>
+        macro_call |
+
+        // a name before a struct or union type of a function or a variable, e.g., "noinstr struct x *f(void) {"
+        (name_before_struct_function_start)=>
+        name_before_struct_function |
+
+        (name_before_struct_variable_start)=>
+        name_before_struct_variable |
+
+        // a name and call syntax, with no type, e.g., "typeof(x) *p;" or "f(x)[i] = 1;"
+        (name_call_start)=>
+        name_call |
+
+        // a name before a keyword, e.g., "CASES return x;" or "asm goto (...)"
+        (single_macro_start)=>
+        macro_call |
+
+        // a macro as the type of a variable, e.g., "__aligned(64) x;"
+        (macro_type_variable_start)=>
+        variable_declaration_statement[1] |
+
+        // a name before a name with an index that has a union in it, e.g., "u8" in "u8 offs[sizeof(union u)];", or a
+        // struct in it that is not a complete expression, is a macro
+        (single_macro_index_start)=>
+        macro_call |
+
+        // a C variable declaration with an index of any expression, an attribute, or a bit-field after the name, e.g.,
+        // "u8 offs[N + 1];" or "unsigned int warning : 1;"
+        (declaration_index_attribute_start[false])=>
+        variable_declaration_statement[declaration_general_type_count] |
+
+        pattern_check_statements
+;
+
+/*
+  cxx_statement_start
+
+  The start of a C++ declaration, definition, or other statement that starts with a type or a name, e.g.,
+  "typename T::type x;", "template <class T> inline void f(T t) {", "A(int a) : b(a) {", "~A();",
+  "template <class T> struct A : B {", "public:", "using namespace std;", or "f(x);". The parts are matched as for a
+  declaration of any kind, and the last part is the name. A class, struct, union, or enum definition or declaration,
+  an access specifier, and a using declaration or directive are found by their part. The kind found, the number of
+  parts of its type, and the token after the first part are in cxx_statement_kind, cxx_statement_type_count, and
+  cxx_statement_secondtoken.
+*/
+cxx_statement_start[bool inparam] {
+        // all parts, including the name, and those that are specifiers or template parameter lists, or attributes
+        int parts = 0;
+        int specifiers = 0;
+        int attributes = 0;
+        int secondtoken = 0;
+        int first = LA(1);
+
+        // the number of "..." after a class, struct, union, or enum type, and the part that is "...", if any
+        int packs = 0;
+        int pack_position = -1;
+
+        // where a part that does not parse ends the statement, if not at LA(1)
+        int endstop = 0;
+
+        // a part that can lead a type was found, so "*" can follow
+        bool foundpure = false;
+        bool isoperator = false;
+        bool ismain = false;
+        bool modifieroperator = false;
+        bool sawtemplate = false;
+        bool sawcontextual = false;
+        bool sawdcolon = false;
+
+        // the kind found by a part, e.g., a class definition, or a part that ends the statement
+        STMT_TYPE found = NONE;
+        bool ended = false;
+
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_CXX)
+            && !(LA(1) == NAME && next_token() == TEMPLATE)
+        }?
+        set_int[cxx_statement_type_count, 0]
+        set_int[cxx_statement_secondtoken, 0]
+
+        (options { greedy = true; } :
+            // an attribute, e.g., "[[nodiscard]]", but not "[" that starts other than the type, and not a class,
+            // struct, or union after other parts, e.g., "struct" in "M struct A {", or the end of the input
+            {
+                found == NONE
+                && !ended
+                && LA(1) != 1 /* EOF */
+                && (LA(1) != LBRACKET || next_token() == LBRACKET)
+                && !cxx_class_after_parts(parts == specifiers + attributes)
+            }?
+            set_bool[isoperator, isoperator || LA(1) == OPERATOR]
+            set_bool[modifieroperator, modifieroperator || LA(1) == REFOPS || LA(1) == MULTOPS || LA(1) == QMARK]
+            set_bool[sawcontextual, sawcontextual || LA(1) == CRESTRICT || LA(1) == MUTABLE]
+            set_int[pack_position, LA(1) == DOTDOTDOT ? parts : pack_position]
+
+            // the first part that matches is taken, so a word that may be a name, e.g., "final", is a name
+            (options { generateAmbigWarnings = false; } :
+                // specifiers, and an access specifier, e.g., "public:" or "public slots:"
+                {
+                    argument_token_set.member(LA(1))
+                    && (LA(1) != SIGNAL || look_past(SIGNAL) == COLON)
+                    && LA(1) != OVERRIDE
+                    && (LA(1) != TEMPLATE || next_token() != TEMPOPS)
+                    && (LA(1) != ATOMIC || next_token() != LPAREN)
+                }?
+                set_int[secondtoken, LA(1)]
+                set_bool[foundpure, foundpure || LA(1) == CONST || LA(1) == TYPENAME]
+
+                (options { generateAmbigWarnings = false; } :
+                    EXTERN
+
+                    (options { greedy = true; } :
+                        ALIAS
+                        set_int[specifiers, specifiers + 1]
+                    )* |
+
+                    { LA(1) != NEW }?
+                    specifier |
+
+                    template_specifier
+                    set_bool[sawtemplate, true] |
+
+                    { next_token() == COLON }?
+                    SIGNAL
+                )
+
+                set_int[specifiers, specifiers + 1]
+
+                set_type[
+                    found,
+                    ACCESS_REGION,
+                    (secondtoken == PUBLIC || secondtoken == PRIVATE || secondtoken == PROTECTED || secondtoken == SIGNAL)
+                    && look_past_two(NAME, VOID) == COLON
+                ] |
+
+                // a template parameter list, which ends the statement where it does not parse, e.g., a macro in it
+                { LA(1) == TEMPLATE }?
+                set_bool[ended, !cxx_template_part(endstop)]
+                set_int[specifiers, ended ? specifiers : specifiers + 1] |
+
+                { next_token() == LBRACKET }?
+                LBRACKET
+                LBRACKET
+                (~(RBRACKET))*
+                RBRACKET
+                RBRACKET
+                set_int[attributes, attributes + 1] |
+
+                // a class, struct, or union, which is a definition or a declaration, or is a type, e.g., "struct A *p;"
+                {
+                    parts == specifiers + attributes
+                    && (
+                        !keyword_name_token_set.member(next_token())
+                        || (next_token() == LBRACKET && next_token_two() == LBRACKET)
+                    )
+                }?
+                (
+                    CXX_CLASS
+                    set_type[found, cxx_type_head_kind(CLASS_DECL, packs)] |
+
+                    STRUCT
+                    set_type[found, cxx_type_head_kind(STRUCT_DECL, packs)] |
+
+                    UNION
+                    set_type[found, cxx_type_head_kind(UNION_DECL, packs)]
+                )
+
+                set_bool[foundpure]
+
+                // a class, struct, or union type counts as two parts, and "..." after it as one
+                set_int[parts, found == NONE ? parts + 1 + packs : parts] |
+
+                // an enum, which is a definition or a declaration, or is a type, e.g., "enum E e;"
+                { parts == specifiers + attributes }?
+                ENUM
+                set_type[found, cxx_type_head_kind(ENUM_DECL, packs)]
+
+                set_bool[foundpure]
+
+                // an enum type counts as two parts, and "..." after it as one
+                set_int[parts, found == NONE ? parts + 1 + packs : parts] |
+
+                USING
+                set_type[found, USING_STMT] |
+
+                // macros in types
+                (macro_type_detector)=>
+                macro_call_inner |
+
+                // a name, which may be an operator
+                set_bool[operatorname, false]
+                set_bool[sawdcolon, LA(2) == DCOLON]
+                compound_name
+                set_bool[foundpure]
+                set_bool[isoperator, isoperator || operatorname]
+                set_bool[operatorname, false] |
+
+                auto_keyword[false] |
+
+                MAIN
+                set_bool[ismain, parts == 0] |
+
+                { keyword_name_token_set.member(next_token()) }?
+                keyword_name |
+
+                // type parts that can occur before other type parts
+                {
+                    LA(1) != CLASS
+                    && LA(1) != CXX_CLASS
+                    && LA(1) != STRUCT
+                    && LA(1) != UNION
+                }?
+                (
+                    { LA(1) == DECLTYPE }?
+                    type_specifier_call |
+
+                    { next_token() == LPAREN }?
+                    atomic |
+
+                    pure_lead_type_identifier_no_specifiers
+                )
+                set_bool[foundpure] |
+
+                // type parts that only occur after other type parts, e.g., "*" or "...", which end the statement when
+                // they are first, e.g., "auto& r = s;"
+                non_lead_type_identifier
+                set_bool[ended, !foundpure]
+            )
+
+            // a part that ends the statement, or where the kind is found, is not counted
+            set_int[parts, ended || found != NONE ? parts : parts + 1]
+
+            // the token after the first part
+            set_int[secondtoken, LA(1), parts == 1 && !ended && found == NONE]
+
+            // the parts so far, for where a later part does not parse
+            set_int[cxx_statement_type_count, parts]
+            set_int[cxx_statement_secondtoken, secondtoken]
+        )*
+
+        // a class, struct, or union after other parts, or a part for other languages, e.g., "default" in Java or "|",
+        // ends the statement there
+        set_int[secondtoken, LA(1), found == NONE && !ended && LA(1) == DEFAULT]
+        set_bool[
+            ended,
+            ended
+            || (
+                found == NONE
+                && (LA(1) == DEFAULT || LA(1) == BAR || cxx_class_after_parts(parts == specifiers + attributes))
+            )
+        ]
+
+        // not stopped by a part only for other languages, e.g., "interface", and nothing first that is only
+        // Objective-C
+        {
+            found != NONE
+            || ended
+            || (
+                (parts > 0 || (LA(1) != CSPEC && LA(1) != MSPEC))
+                && LA(1) != EVENT
+                && LA(1) != INTERFACE
+                && LA(1) != ATREQUIRED
+                && LA(1) != ATOPTIONAL
+            )
+        }?
+
+        {
+            cxx_statement_kind_of(
+                found,
+                ended,
+                endstop,
+                parts,
+                pack_position,
+                specifiers,
+                attributes,
+                first,
+                secondtoken,
+                isoperator,
+                ismain,
+                modifieroperator,
+                sawtemplate,
+                sawcontextual,
+                sawdcolon,
+                inparam
+            )
+        }?
+;
+
+/*
+  cxx_type_head_rest
+
+  For cxx_statement_start, the rest of a class, struct, union, or enum type after its keyword, with the number of
+  "..." in packs, e.g., "A : B" in "struct A : B {".
+*/
+cxx_type_head_rest[bool is_enum, int& packs] { ENTRY_DEBUG } :
+        (options { greedy = true; } :
+            { next_token() == LBRACKET }?
+            attribute_cpp
+        )*
+
+        (
+            DOTDOTDOT
+            set_int[packs, packs + 1]
+        )*
+
+        (
+            { is_enum }?
+            (enum_class_header | LCURLY) |
+
+            class_post
+            (class_header | LCURLY)
+        )
+;
+
+/*
+  java_statement_start
+
+  The start of a Java declaration, definition, or other statement that starts with a type or a name, e.g.,
+  "public static void main(String[] args) {", "List<String> a = b;", "A(int a) {", "class A extends B {",
+  "@interface A {", or "f(x);". The parts are matched as for a declaration of any kind, and the last part is the
+  name. A class, record, interface, annotation, or enum definition or declaration is found by its part. The kind
+  found, the number of parts of its type, and the token after the first part are in java_statement_kind,
+  java_statement_type_count, and java_statement_secondtoken.
+*/
+java_statement_start[bool inparam] {
+        // all parts, including the name, and those that are specifiers or generic argument lists, or annotations
+        int parts = 0;
+        int specifiers = 0;
+        int attributes = 0;
+        int secondtoken = 0;
+        int first = LA(1);
+
+        // a part that can lead a type was found, so "[]" or "..." can follow
+        bool foundpure = false;
+        bool endbracket = false;
+        bool modifieroperator = false;
+        bool sawcontextual = false;
+
+        // the kind found by a part, e.g., a class definition, or a part that ends the statement
+        STMT_TYPE found = NONE;
+        bool ended = false;
+
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        { inLanguage(LANGUAGE_JAVA) }?
+        set_int[java_statement_parts, 0]
+        set_int[java_statement_specifiers, 0]
+        set_int[java_statement_attributes, 0]
+        set_int[java_statement_secondtoken, 0]
+        set_bool[java_statement_sawcontextual, false]
+
+        (options { greedy = true; } :
+            { found == NONE && !ended }?
+            // a "[]" that is the last part is after the name
+            set_bool[endbracket, LA(1) == LBRACKET]
+            set_bool[modifieroperator, modifieroperator || LA(1) == REFOPS || LA(1) == MULTOPS || LA(1) == QMARK]
+
+            // the first part that matches is taken
+            (options { generateAmbigWarnings = false; } :
+                // specifiers, e.g., "public" or "default"
+                { argument_token_set.member(LA(1)) }?
+                set_int[secondtoken, LA(1)]
+                set_int[java_statement_secondtoken, secondtoken]
+                set_bool[foundpure, foundpure || LA(1) == CONST]
+
+                (options { generateAmbigWarnings = false; } :
+                    { LA(1) != NEW }?
+                    specifier |
+
+                    default_specifier
+                )
+
+                set_int[specifiers, specifiers + 1] |
+
+                // a class, record, interface, or annotation, which is a definition or a declaration, or is a type
+                {
+                    parts == specifiers + attributes
+                    && (LA(1) != ATSIGN || next_token() == INTERFACE)
+                }?
+                (
+                    CLASS
+                    set_type[found, java_type_head_kind(CLASS_DECL, false, false)] |
+
+                    RECORD
+                    set_bool[sawcontextual, true]
+                    set_type[found, java_type_head_kind(CLASS_DECL, false, true)] |
+
+                    INTERFACE
+                    set_type[found, java_type_head_kind(INTERFACE_DECL, false, false)] |
+
+                    ATSIGN
+                    INTERFACE
+                    set_type[found, java_type_head_kind(ANNOTATION_DEFN, false, false)]
+                )
+
+                set_bool[foundpure] |
+
+                // an enum, which is a definition or a declaration, or is a type
+                { parts == specifiers + attributes }?
+                ENUM
+                set_type[found, java_type_head_kind(ENUM_DECL, true, false)]
+
+                set_bool[foundpure] |
+
+                // a generic argument list counts as a specifier
+                generic_argument_list
+                set_int[specifiers, specifiers + 1] |
+
+                annotation
+                set_int[attributes, attributes + 1] |
+
+                compound_name
+                set_bool[foundpure] |
+
+                { keyword_name_token_set.member(next_token()) }?
+                keyword_name |
+
+                // the "|" of the types of a multi-catch parameter
+                { inMode(MODE_PARAMETER) }?
+                bar |
+
+                // type parts that can occur before other type parts, e.g., an enum after other parts
+                { LA(1) != LBRACKET && LA(1) != CLASS }?
+                pure_lead_type_identifier_no_specifiers
+                set_bool[foundpure] |
+
+                // type parts that only occur after other type parts, e.g., "[]" or "...", which end the statement when
+                // they are first
+                non_lead_type_identifier
+                set_bool[ended, !foundpure]
+            )
+
+            // a part that ends the statement, or where the kind is found, is not counted
+            set_int[parts, ended || found != NONE ? parts : parts + 1]
+
+            // the token after the first part
+            set_int[secondtoken, LA(1), parts == 1 && !ended && found == NONE]
+
+            // the parts so far, for where a later part does not parse
+            set_int[java_statement_parts, parts]
+            set_int[java_statement_specifiers, specifiers]
+            set_int[java_statement_attributes, attributes]
+            set_int[java_statement_secondtoken, secondtoken]
+            set_bool[java_statement_sawcontextual, sawcontextual]
+        )*
+
+        {
+            java_statement_kind_of(
+                found,
+                ended,
+                parts,
+                specifiers,
+                attributes,
+                first,
+                secondtoken,
+                endbracket,
+                modifieroperator,
+                sawcontextual,
+                inparam
+            )
+        }?
+;
+
+/*
+  java_type_head_rest
+
+  For java_statement_start, the rest of a class, record, interface, annotation, or enum type after its keyword, e.g.,
+  "A extends B" in "class A extends B {".
+*/
+java_type_head_rest[bool is_enum] { ENTRY_DEBUG } :
+        { is_enum }?
+        (class_header | LCURLY) |
+
+        class_post
+        (class_header | LCURLY)
+;
+
+/*
+  csharp_statement_start
+
+  The start of a C# declaration, definition, or other statement that starts with a type or a name, e.g.,
+  "public static void Main(string[] args) {", "List<int> a = b;", "A(int a) : base(a) {", "class A : B {",
+  "[Serializable]", "int P { get; }", "get {", "event E e;", or "f(x);". The parts are matched as for a declaration
+  of any kind, and the last part is the name. A class, struct, interface, or enum definition or declaration, a global
+  attribute, and a using directive are found by their part. The kind found, the number of parts of its type, and the
+  token after the first part are in csharp_statement_kind, csharp_statement_type_count, and
+  csharp_statement_secondtoken.
+*/
+csharp_statement_start[bool inparam] {
+        // all parts, including the name, and those that are specifiers, or attributes
+        int parts = 0;
+        int specifiers = 0;
+        int attributes = 0;
+        int secondtoken = 0;
+        int first = LA(1);
+
+        // the part that is "in", if any
+        int posin = 0;
+
+        // a part that can lead a type was found, so "*" or "..." can follow
+        bool foundpure = false;
+        bool isoperator = false;
+        bool ismain = false;
+        bool isevent = false;
+        bool accessor = false;
+        bool modifieroperator = false;
+        bool sawdcolon = false;
+
+        // the kind found by a part, e.g., a class definition, or a part that ends the statement
+        STMT_TYPE found = NONE;
+        bool ended = false;
+
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        { inLanguage(LANGUAGE_CSHARP) }?
+        set_int[csharp_statement_parts, 0]
+        set_int[csharp_statement_specifiers, 0]
+        set_int[csharp_statement_attributes, 0]
+        set_int[csharp_statement_secondtoken, 0]
+        set_bool[csharp_statement_accessor, false]
+
+        (options { greedy = true; } :
+            // not an "in" in a control condition, e.g., the "in" of a "foreach"
+            {
+                found == NONE
+                && !ended
+                && (LA(1) != IN || !inTransparentMode(MODE_CONTROL_CONDITION))
+            }?
+            set_bool[is_qmark, is_qmark || LA(1) == QMARK]
+            set_int[posin, LA(1) == IN ? parts : posin]
+            set_bool[isoperator, isoperator || LA(1) == OPERATOR]
+            set_bool[modifieroperator, modifieroperator || LA(1) == REFOPS || LA(1) == MULTOPS || LA(1) == QMARK]
+
+            // the first part that matches is taken
+            (options { generateAmbigWarnings = false; } :
+                // specifiers, e.g., "public", "extern alias", or "new" in a class or after a specifier
+                { argument_token_set.member(LA(1)) }?
+                set_int[secondtoken, LA(1)]
+                set_int[csharp_statement_secondtoken, secondtoken]
+                set_bool[foundpure, foundpure || LA(1) == CONST]
+
+                (options { generateAmbigWarnings = false; } :
+                    EXTERN
+
+                    (options { greedy = true; } :
+                        ALIAS
+                        set_int[specifiers, specifiers + 1]
+                    )* |
+
+                    { LA(1) != NEW || inPrevMode(MODE_CLASS) || specifiers > 0 }?
+                    specifier
+                )
+
+                set_int[specifiers, specifiers + 1] |
+
+                // an attribute, e.g., "[Serializable]", or a global attribute, e.g., "[assembly: A]", which is the
+                // statement
+                LBRACKET
+
+                // suppress warning
+                (options { greedy = true; } : COMMA)*
+
+                set_type[found, GLOBAL_ATTRIBUTE, LA(1) != RETURN && LA(1) != EVENT && check_global_attribute()]
+
+                (
+                    { found == NONE }?
+                    // ~RBRACKET matches these as well
+                    // suppress warning
+                    (options { warnWhenFollowAmbig = false; } : RETURN | EVENT | identifier)?
+
+                    (~(RBRACKET))*
+
+                    RBRACKET
+
+                    set_int[attributes, attributes + 1]
+                )? |
+
+                // a property accessor, e.g., "get" or "set"
+                { parts == specifiers + attributes }?
+                property_method_name
+                set_bool[accessor, true] |
+
+                // a class, struct, or interface, which is a definition or a declaration, or is a type
+                { parts == specifiers + attributes }?
+                (
+                    CLASS
+                    set_type[found, csharp_type_head_kind(CLASS_DECL)] |
+
+                    STRUCT
+                    set_type[found, csharp_type_head_kind(STRUCT_DECL)] |
+
+                    INTERFACE
+                    set_type[found, csharp_type_head_kind(INTERFACE_DECL)]
+                )
+
+                set_bool[foundpure] |
+
+                // an enum, which is a definition or a declaration, or is a type
+                { parts == specifiers + attributes }?
+                ENUM
+                set_type[found, csharp_type_head_kind(ENUM_DECL)]
+
+                set_bool[foundpure] |
+
+                USING
+                set_type[found, USING_STMT] |
+
+                // a name, which may be an operator
+                { LA(1) != ASYNC }?
+                set_bool[operatorname, false]
+                set_bool[sawdcolon, LA(2) == DCOLON]
+                compound_name
+                set_bool[foundpure]
+                set_bool[isoperator, isoperator || operatorname]
+                set_bool[operatorname, false] |
+
+                EVENT
+                set_bool[isevent] |
+
+                MAIN
+                set_bool[ismain, parts == 0] |
+
+                { keyword_name_token_set.member(next_token()) }?
+                keyword_name |
+
+                // type parts that can occur before other type parts, e.g., an enum after other parts
+                { LA(1) != LBRACKET && LA(1) != CLASS && LA(1) != STRUCT }?
+                pure_lead_type_identifier_no_specifiers
+                set_bool[foundpure] |
+
+                // type parts that only occur after other type parts, e.g., "*" or "...", which end the statement when
+                // they are first
+                non_lead_type_identifier
+                set_bool[ended, !foundpure]
+            )
+
+            // a part that ends the statement, or where the kind is found, is not counted
+            set_int[parts, ended || found != NONE ? parts : parts + 1]
+
+            // the token after the first part
+            set_int[secondtoken, LA(1), parts == 1 && !ended && found == NONE]
+
+            // the parts so far, for where a later part does not parse
+            set_int[csharp_statement_parts, parts]
+            set_int[csharp_statement_specifiers, specifiers]
+            set_int[csharp_statement_attributes, attributes]
+            set_int[csharp_statement_secondtoken, secondtoken]
+            set_bool[csharp_statement_accessor, accessor]
+        )*
+
+        {
+            csharp_statement_kind_of(
+                found,
+                ended,
+                parts,
+                specifiers,
+                attributes,
+                first,
+                secondtoken,
+                posin,
+                accessor,
+                isoperator,
+                ismain,
+                isevent,
+                modifieroperator,
+                sawdcolon,
+                inparam
+            )
+        }?
+;
+
+/*
+  csharp_type_head_rest
+
+  For csharp_statement_start, the rest of a class, struct, interface, or enum type after its keyword, e.g., "A : B" in
+  "class A : B {".
+*/
+csharp_type_head_rest[bool is_enum] { ENTRY_DEBUG } :
+        { is_enum }?
+        (options { generateAmbigWarnings = false; } :
+            variable_identifier
+            (derived_list)* |
+
+            enum_class_header |
+
+            LCURLY
+        ) |
+
+        class_post
+        (class_header | LCURLY)
+;
+
+/*
+  label_statement_simple
+
+  A C/C++ label, e.g., "out:".
+*/
+label_statement_simple[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inMode(MODE_ACCESS_REGION)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && LA(1) == NAME
+        }?
+        label_statement
+;
+
+/*
+  type_definition_simple_check
+
+  The start of a simple C/C++ struct, union, or enum definition, e.g., "struct s {", "union {", or "enum e {".
+*/
+type_definition_simple_check[] { ENTRY_DEBUG } :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (
+            // a macro before the name, e.g., "struct M A {" or "struct __aligned(8) A {", and the name may be a word
+            // that is a name in C, e.g., "line"
+            (STRUCT | UNION)
+            (identifier ((paren_pair)? identifier)?)? |
+
+            // an enum may have an underlying type after its name, e.g., "enum e : unsigned int {"
+            ENUM
+            (NAME (enum_underlying_type)?)?
+        )
+
+        LCURLY
+;
+
+/*
+  enum_underlying_type
+
+  The underlying type of an enum, e.g., ": unsigned int" in "enum e : unsigned int {".
+*/
+enum_underlying_type[] { ENTRY_DEBUG } :
+        COLON
+        (NAME | CONST | VOLATILE | ATOMIC)+
+;
+
+/*
+  type_definition_simple
+
+  A simple C/C++ struct, union, or enum definition.
+*/
+type_definition_simple[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        { LA(1) == STRUCT }?
+        struct_union_definition[SSTRUCT] |
+
+        { LA(1) == UNION }?
+        struct_union_definition[SUNION] |
+
+        enum_definition
+;
+
+/*
+  type_declaration_simple_check
+
+  A simple C/C++ struct, union, or enum declaration, e.g., "struct s;", "struct a, b;", "enum e;", or in C,
+  "_Atomic struct s;".
+*/
+type_declaration_simple_check[] { ENTRY_DEBUG } :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (
+            {
+                !inTransparentMode(MODE_TYPEDEF)
+                || (inLanguage(LANGUAGE_C) && inTransparentMode(MODE_INNER_DECL))
+            }?
+            (
+                { inLanguage(LANGUAGE_C) && next_token() != LPAREN }?
+                ATOMIC
+            )?
+
+            (STRUCT | UNION)
+
+            NAME
+
+            (COMMA NAME)*
+
+            TERMINATE |
+
+            ENUM
+
+            (
+                // an enum may have an underlying type, e.g., "enum e : unsigned int;"
+                {
+                    !inTransparentMode(MODE_TYPEDEF)
+                    || (inLanguage(LANGUAGE_C) && inTransparentMode(MODE_INNER_DECL))
+                }?
+                NAME
+
+                (enum_underlying_type)?
+
+                TERMINATE |
+
+                // an enum without a name with an underlying type is a declaration, also in a typedef, e.g.,
+                // "enum : unsigned int {"
+                COLON
+            )
+        )
+;
+
+/*
+  type_declaration_simple
+
+  A simple C/C++ struct, union, or enum declaration.
+*/
+type_declaration_simple[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        // a struct, possibly after "_Atomic"
+        { LA(1) == STRUCT || (LA(1) == ATOMIC && next_token() == STRUCT) }?
+        struct_declaration |
+
+        { LA(1) == ENUM }?
+        enum_declaration |
+
+        union_declaration
+;
+
+/*
+  enum_constant_simple_check
+
+  The start of a C/C++ enum constant, e.g., "A = 1," or "A,". A name followed by "}" is not matched, since it is a
+  macro.
+*/
+enum_constant_simple_check[] { ENTRY_DEBUG } :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && inMode(MODE_ENUM)
+            && inMode(MODE_LIST)
+            && LA(1) == NAME
+        }?
+        NAME
+
+        (
+            EQUAL | COMMA |
+
+            // the last enum constant, e.g., "{ a }"
+            { inLanguage(LANGUAGE_C) }?
+            RCURLY
+        )
+;
+
+/*
+  enum_constant_simple
+
+  A C/C++ enum constant.
+*/
+enum_constant_simple[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        enum_short_variable_declaration
+;
+
+/*
+  declaration_simple
+
+  A simple C/C++ declaration: a variable declaration, e.g.,
+  "static const int* x = 0;", a function definition, e.g., "static int* f(int x) {", or a function declaration, e.g.,
+  "int f(int x);". The syntactic predicate parses the specifiers, the type, and the name once, and records the kind of
+  declaration and the name. The type and the name are parsed here, and as for variable_declaration_statement,
+  function_definition, and function_declaration, the rest is parsed in the modes started here.
+*/
+declaration_simple[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && declaration_simple_scan()
+        }?
+        {
+            if (declaration_simple_kind == VARIABLE) {
+
+                // as variable_declaration_statement and variable_declaration, no declaration elements in a typedef,
+                // except in a class
+                bool output_decl = !inTransparentMode(MODE_TYPEDEF) || inTransparentMode(MODE_CLASS | MODE_INNER_DECL);
+
+                // as variable_declaration_statement
+                startNewMode(MODE_STATEMENT);
+
+                if (output_decl) {
+                    startElement(SDECLARATION_STATEMENT);
+
+                    pauseStream();
+                }
+
+                // as variable_declaration
+                startNewMode(MODE_LIST | MODE_VARIABLE_NAME | MODE_INIT | MODE_EXPECT);
+
+                startNewMode(MODE_LOCAL| MODE_VARIABLE_NAME | MODE_INIT | MODE_EXPECT | MODE_INCLUDE_ATTRIBUTE);
+
+                if (inTransparentMode(MODE_CONTROL_CONDITION | MODE_END_AT_COMMA))
+                    setMode(MODE_LIST);
+
+                if (output_decl)
+                    startElement(SDECLARATION);
+
+                // as variable_declaration_type
+                startNewMode(MODE_EAT_TYPE);
+
+                startElement(STYPE);
+
+            } else {
+
+                // as function_definition and function_declaration
+                startNewMode(MODE_STATEMENT);
+
+                startElement(declaration_simple_kind == FUNCTION ? SFUNCTION_DEFINITION : SFUNCTION_DECLARATION);
+
+                // as function_type
+                startNewMode(MODE_EAT_TYPE | MODE_FUNCTION_TYPE);
+
+                startElement(STYPE);
+            }
+        }
+
+        (options { greedy = true; } :
+            declaration_simple_specifier
+        )*
+
+        (
+            // as lead_type_identifier, except a name followed by "(", e.g., a call or a macro, is not matched
+            { LA(1) == NAME || LA(1) == VOID }?
+            compound_name |
+
+            declaration_simple_class_type
+        )
+
+        declaration_simple_type
+;
+
+/*
+  declaration_simple_specifier
+
+  A specifier before the type of a simple declaration.
+*/
+declaration_simple_specifier[] { ENTRY_DEBUG } :
+        {
+            LA(1) == STATIC
+            || LA(1) == EXTERN
+            || LA(1) == INLINE
+            || LA(1) == CONST
+            || LA(1) == VOLATILE
+            || LA(1) == REGISTER
+        }?
+        specifier
+;
+
+/*
+  declaration_simple_class_type
+
+  A struct, union, or enum type, e.g., "struct s *", as in variable_declaration_type and function_type.
+*/
+declaration_simple_class_type[] { bool is_compound = false; ENTRY_DEBUG } :
+        // not a C++ scoped enum, e.g., "enum class E", or a name in the global namespace, e.g., "struct ::s"
+        {
+            (
+                LA(1) == STRUCT
+                || LA(1) == UNION
+                || (LA(1) == ENUM && !class_tokens_set.member(next_token()))
+            )
+            && next_token() != DCOLON
+        }?
+        class_type_identifier[is_compound]
+
+        (options { greedy = true; } :
+            { !is_compound }?
+            multops
+        )*
+;
+
+/*
+  declaration_simple_type
+
+  The rest of the type in a simple declaration, which ends before the name, and the name.
+*/
+declaration_simple_type[] { ENTRY_DEBUG } :
+        // the name found by the syntactic predicate
+        { !inputState->guessing && LT(1).get() == declaration_simple_name_token }?
+        declaration_simple_end
+        declaration_simple_name |
+
+        (declaration_simple_check)=>
+        declaration_simple_end
+        declaration_simple_name |
+
+        (
+            {
+                LA(1) == STATIC
+                || LA(1) == CONST
+                || LA(1) == VOLATILE
+                || LA(1) == REGISTER
+            }?
+            specifier |
+
+            {
+                LA(1) == NAME
+                || LA(1) == VOID
+                || LA(1) == MULTOPS
+                || LA(1) == REFOPS
+                || LA(1) == RVALUEREF
+            }?
+            type_identifier
+        )
+        declaration_simple_type
+;
+
+/*
+  declaration_simple_check
+
+  The name of a simple declaration and what follows it, which determines the kind of declaration, which is recorded
+  with the name:
+  - a variable declaration, with any indexes, followed by ";", "=", ",", or for a C bit field ":"
+  - a function definition, with the parameter list followed by "{"
+  - a function declaration, with the parameter list followed by ";"
+*/
+declaration_simple_check[] {
+        declaration_simple_name_token = LT(1).get();
+
+        // "main" is only matched as the name of a function, not of a variable, e.g., "int main, second;"
+        bool ismain = LA(1) == MAIN;
+
+        ENTRY_DEBUG
+} :
+        // "error" is also a preprocessor keyword
+        (NAME | ERRORPREC | MAIN)
+
+        (
+            { !ismain }?
+            (options { greedy = true; } :
+                { next_token() != LBRACKET }?
+                declaration_simple_index
+            )*
+
+            (
+                TERMINATE | EQUAL | COMMA |
+
+                // a bit field, which in C++ is only in a class, so not here
+                { inLanguage(LANGUAGE_C) }?
+                COLON
+            )
+
+            set_int[declaration_simple_kind, VARIABLE] |
+
+            // a function is not in a function body, where it is a variable, nor where it may be a constructor
+            {
+                !inTransparentMode(MODE_TYPEDEF)
+                && !inMode(MODE_ACCESS_REGION)
+                && !(inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+                && !inMode(MODE_ENUM)
+                && !inTransparentMode(MODE_FRIEND)
+                && !inTransparentMode(MODE_FUNCTION_BODY)
+            }?
+            parameter_list
+
+            set_int[declaration_simple_kind, LA(1) == LCURLY ? FUNCTION : FUNCTION_DECL]
+
+            (LCURLY | TERMINATE)
+        ) |
+
+        // function pointer name, e.g. "(*setup)", only a name when unambiguously followed (after an optional macro
+        // annotation) by a parameter list, same as a plain name above
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inMode(MODE_ACCESS_REGION)
+            && !(inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_FUNCTION_BODY)
+        }?
+        (function_pointer_name_grammar eat_optional_macro_call LPAREN) =>
+        function_pointer_name_grammar
+        eat_optional_macro_call
+        parameter_list
+
+        set_int[declaration_simple_kind, LA(1) == LCURLY ? FUNCTION : FUNCTION_DECL]
+
+        (LCURLY | TERMINATE)
+;
+
+/*
+  declaration_simple_index
+
+  An index after the variable name of a simple variable declaration.
+*/
+declaration_simple_index[] { ENTRY_DEBUG } :
+        LBRACKET
+
+        (declaration_simple_index | ~(LBRACKET | RBRACKET))*
+
+        RBRACKET
+;
+
+/*
+  declaration_simple_end
+
+  Ends the type of a simple declaration.
+*/
+declaration_simple_end[] { ENTRY_DEBUG } :
+        // a destructor name in the type is not a declaration
+        { !isdestructor }?
+        {
+            if (declaration_simple_kind == VARIABLE) {
+
+                // as update_typecount
+                endMode();
+
+                setMode(MODE_VARIABLE_NAME | MODE_INIT);
+
+            } else {
+
+                // as function_type
+                endMode(MODE_EAT_TYPE);
+
+                setMode(MODE_FUNCTION_NAME);
+            }
+        }
+;
+
+/*
+  declaration_simple_name
+
+  The name of a simple declaration, as in the modes for a variable or a function.
+*/
+declaration_simple_name[] { ENTRY_DEBUG } :
+        { declaration_simple_kind == VARIABLE }?
+        variable_declaration_nameinit |
+
+        function_header[0]
+;
+
+/*
+  call_statement_start
+
+  The start of a C/C++ call statement, e.g., "f(x);", "a->f(x);", or "f(x)->y = 1;".
+*/
+call_statement_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        int argumenttoken = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && !inMode(MODE_ACCESS_REGION)
+            && !(inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && LA(1) == NAME
+        }?
+        NAME ((PERIOD | TRETURN) NAME)*
+
+        call_check_paren_pair[argumenttoken]
+
+        // the call syntax followed by any of these is a call, including the end of the file, e.g., "module_exit(f)"
+        (TERMINATE | TRETURN | PERIOD | EQUAL | ASSIGNMENT | EOF)
+;
+
+/*
+  call_statement
+
+  A C/C++ call statement.
+*/
+call_statement[] { ENTRY_DEBUG } :
+        expression_statement[CALL, 1]
+;
+
+/*
+  macro_call_statement_start
+
+  The start of a C/C++ macro call statement, e.g., "list_for_each(p, h) {" or "DEFINE_MUTEX(foo)\nstatic int x;". The
+  call syntax followed (with no separating ";") by any of these is not a real call, i.e., it is a macro.
+  Only for C, since in C++ the call syntax followed by "{" may be a constructor or a call with an initializer list,
+  and the other tokens are themselves ambiguous with a declaration (e.g., trailing "const" on a member function).
+*/
+macro_call_statement_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        int argumenttoken = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_INTERNAL_END_CURLY)
+            && LA(1) == NAME
+            && !macro_call_declarator_scan()
+        }?
+        NAME
+
+        call_check_paren_pair[argumenttoken]
+
+        {
+            // a name or void after the call syntax is a separate statement, e.g., consecutive
+            // macro calls "A(x) B(y)" or "A(x) b = 1;", except a name that ends a declaration with the macro as its
+            // type, "A(x) b;", and except in a typedef
+            (
+                (LA(1) == VOID || (LA(1) == NAME && macro_call_name_scan()))
+                && !inTransparentMode(MODE_TYPEDEF)
+            )
+            || keyword_token_set.member(LA(1))
+            || LA(1) == LCURLY
+            || LA(1) == RCURLY
+            || LA(1) == EXTERN
+            || LA(1) == STRUCT
+            || LA(1) == UNION
+            || LA(1) == STATIC
+            || LA(1) == CONST
+            || LA(1) == INLINE
+        }?
+;
+
+/*
+  macro_call_statement
+
+  A C/C++ macro call statement.
+*/
+macro_call_statement[] { ENTRY_DEBUG } :
+        macro_call
+;
+
+/*
+  macro_call_other_start
+
+  The start of a C macro call statement with arguments that are not expressions, e.g.,
+  "PP_ASSERT_WITH_CODE(x, \"m\", return r);", "DEFINE_PER_CPU(unsigned long *, p);", or "SYSCALL_DEFINE3(f, int, a) {",
+  when perform_call_check() says it is a macro, and as for macro_call_statement_start, what follows is not part of a
+  declaration.
+*/
+macro_call_other_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        CALL_TYPE type = NOCALL;
+        bool isempty = false;
+        int call_count = 1;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_INTERNAL_END_CURLY)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && LA(1) == NAME
+            && !macro_call_declarator_scan()
+            && perform_call_check(type, isempty, call_count, LPAREN)
+            && type == MACRO
+        }?
+        NAME
+
+        paren_pair
+
+        {
+            (LA(1) == VOID || (LA(1) == NAME && macro_call_name_scan()))
+            || keyword_token_set.member(LA(1))
+            || LA(1) == TERMINATE
+            || LA(1) == EQUAL
+            || LA(1) == LCURLY
+            || LA(1) == RCURLY
+            || LA(1) == EXTERN
+            || LA(1) == STRUCT
+            || LA(1) == UNION
+            || LA(1) == STATIC
+            || LA(1) == CONST
+            || LA(1) == INLINE
+        }?
+;
+
+/*
+  declaration_general_start
+
+  The start of a C variable declaration with a type of any parts, e.g., "static __iomem u32 *p;",
+  "DEFINE_MIN_HEAP(struct s, heap) heap;", or "register unsigned long r asm(\"r0\");". Each part of the type is a
+  specifier, a macro, a struct, union, or enum name (only as the first part that is not a specifier), a name, or a
+  "*", and at least one is not a specifier. The name is followed by an optional index of only names and constants, and
+  then ";", "=", ",", "{", or the end of the input. An attribute after the name with an argument list that starts with a constant or a string,
+  e.g., "asm(\"r0\")" or "__aligned(8)", is itself the name, with the name before it a part of the type.
+*/
+declaration_general_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        bool late_enum = false;
+        int enum_parts = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (options { greedy = true; } :
+            {
+                !declaration_general_name_scan()
+                && !((LA(1) == NAME || LA(1) == ASM) && declaration_attribute_scan())
+            }?
+            set_bool[late_enum, LA(1) == ENUM && declaration_general_type_parts > 0]
+            set_int[enum_parts, late_enum ? declaration_general_type_parts : enum_parts]
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )+
+
+        { declaration_general_type_parts > 0 }?
+        (
+            { declaration_general_name_scan() }?
+            .
+
+            // an index of only names and constants, e.g., "[]", "[16]", or "[ETH_ALEN]"
+            (options { greedy = true; } :
+                LBRACKET
+                (NAME | CONSTANTS)*
+                RBRACKET
+            )*
+
+            (
+                TERMINATE | EQUAL | COMMA |
+
+                { inLanguage(LANGUAGE_OBJECTIVE_C) }?
+                IN |
+
+                // not in a function tail, where "{" starts the body
+                { !inMode(MODE_FUNCTION_TAIL) }?
+                LCURLY |
+
+                // the end of the input, e.g., after a list of macros
+                EOF
+            ) |
+
+            // an attribute with an argument list that starts with a constant or a string, e.g., "asm(\"r0\")", which is
+            // the name, with the name before it part of the type
+            { declaration_attribute_scan() }?
+            (NAME | ASM)
+
+            paren_pair
+
+            // any names after it, e.g., "__used"
+            (NAME)*
+
+            (TERMINATE | EQUAL) |
+
+            // an enum type after other parts, then its body, e.g., "static __initdata enum state {". After two or more
+            // parts, the enum name is the name of the variable, e.g., "e" in "A B enum e {".
+            { late_enum && !inMode(MODE_FUNCTION_TAIL) }?
+            LCURLY
+            set_int[declaration_general_type_count, declaration_general_type_count - (enum_parts >= 2 ? 1 : 0)]
+        )
+;
+
+/*
+  declaration_general_part
+
+  A part of the type of a variable declaration.
+*/
+declaration_general_part[] { bool is_compound = false; ENTRY_DEBUG } :
+        // the C specifiers, and "_Atomic" without "(", which is a type
+        {
+            decl_specifier_tokens_set.member(LA(1))
+            || LA(1) == REGISTER
+            || LA(1) == CONST
+            || LA(1) == VOLATILE
+            || LA(1) == RESTRICT
+            || LA(1) == CRESTRICT
+            || LA(1) == NORETURN
+            || LA(1) == COMPLEX
+            || LA(1) == IMAGINARY
+            || LA(1) == THREAD_LOCAL
+            || LA(1) == BLOCK
+            || LA(1) == WEAK
+            || LA(1) == STRONG
+            || LA(1) == ALIGNAS
+            || (LA(1) == ATOMIC && next_token() != LPAREN)
+        }?
+        specifier
+        set_int[declaration_general_specifiers, declaration_general_specifiers + 1] |
+
+        // "_Atomic(...)", a type
+        { LA(1) == ATOMIC }?
+        atomic
+        set_int[declaration_general_type_parts, declaration_general_type_parts + 1] |
+
+        // "auto", a specifier before a type, e.g., "auto int x;", or a type, e.g., "auto x = 1;"
+        auto_keyword[false]
+        set_int[
+            declaration_general_type_parts,
+            declaration_general_type_parts + (class_tokens_set.member(LA(1)) ? 0 : 1)
+        ] |
+
+        (macro_type_detector)=>
+        macro_call_inner
+        set_int[declaration_general_type_parts, declaration_general_type_parts + 1] |
+
+        // a struct or union is only the first part that is not a specifier, and an enum may also follow other parts,
+        // e.g., "static __always_inline enum e f(void)"
+        {
+            (declaration_general_type_parts == 0 && (LA(1) == STRUCT || LA(1) == UNION))
+            || (LA(1) == ENUM && !class_tokens_set.member(next_token()))
+        }?
+        class_type_identifier[is_compound]
+        set_int[declaration_general_type_parts, declaration_general_type_parts + 1]
+
+        // a struct, union, or enum name counts as two parts of the type
+        set_int[declaration_general_type_count, declaration_general_type_count + 1] |
+
+        multops |
+
+        { next_token() != LPAREN }?
+        compound_name
+        set_int[declaration_general_type_parts, declaration_general_type_parts + 1] |
+
+        VOID
+        set_int[declaration_general_type_parts, declaration_general_type_parts + 1]
+;
+
+/*
+  name_before_struct_function_start
+
+  The start of a C function with a name before its struct or union type, e.g., "noinstr struct x *f(void) {". The name
+  is one more part of the type.
+*/
+name_before_struct_function_start[] { ENTRY_DEBUG } :
+        { inLanguage(LANGUAGE_C) && LA(1) == NAME && (next_token() == STRUCT || next_token() == UNION) }?
+        NAME
+
+        function_general_start
+;
+
+/*
+  name_before_struct_function
+
+  A C function with a name before its struct or union type.
+*/
+name_before_struct_function[] { ENTRY_DEBUG } :
+        { function_general_kind == FUNCTION }?
+        function_definition[declaration_general_type_count + 1] |
+
+        function_declaration[declaration_general_type_count + 1]
+;
+
+/*
+  name_before_struct_variable_start
+
+  The start of a C variable declaration with a name before its struct or union type, e.g., "__iomem struct x *p;".
+  The name is one more part of the type.
+*/
+name_before_struct_variable_start[] { ENTRY_DEBUG } :
+        { inLanguage(LANGUAGE_C) && LA(1) == NAME && (next_token() == STRUCT || next_token() == UNION) }?
+        NAME
+
+        declaration_general_start
+;
+
+/*
+  name_before_struct_variable
+
+  A C variable declaration with a name before its struct or union type.
+*/
+name_before_struct_variable[] { ENTRY_DEBUG } :
+        variable_declaration_statement[declaration_general_type_count + 1]
+;
+
+/*
+  macro_before_struct_start
+
+  The start of a C macro of only a name before a struct or union definition or declaration, e.g.,
+  "MACRO struct { } u;" or "MACRO struct s;". The macro is a statement of its own.
+*/
+macro_before_struct_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        NAME
+
+        (STRUCT | UNION)
+
+        (
+            NAME
+            (
+                LCURLY | NAME LCURLY |
+
+                { !inTransparentMode(MODE_TYPEDEF) || inTransparentMode(MODE_INNER_DECL) }?
+                TERMINATE
+            ) |
+
+            LCURLY
+        )
+;
+
+/*
+  extern_block_start
+
+  The start of a C/C++ extern block with a linkage string, e.g., "extern "C" {", or in C, of "extern" before a name
+  and call syntax, e.g., "extern DECLARE_BITMAP(b, N);".
+*/
+extern_block_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+        }?
+        EXTERN
+
+        (
+            STRING_START |
+
+            // in C, a macro as the type of a variable is a declaration, e.g., "extern M(T) x __attribute__((a));"
+            (macro_type_detector)=>
+            NAME
+            throw_exception[true] |
+
+            // in C, a name and call syntax that is not a declarator, e.g., "extern DECLARE_BITMAP(b, N);"
+            { inLanguage(LANGUAGE_C) && LA(1) == NAME && next_token() == LPAREN && !macro_call_declarator_scan() }?
+            NAME
+        )
+;
+
+/*
+  specifier_call_start
+
+  The start of a C statement of specifiers before a name and call syntax, e.g., "static DEFINE_PER_CPU(T, x) = v;",
+  "const ELF(Ehdr) *e = v;", or "static f(int a) {", or of specifiers before a name and a struct or union, e.g.,
+  "static __always_inline struct x *f(void) {". With no part of a type other than specifiers before a name, or a
+  struct or union after a name, it is not a declaration. Not a function pointer, e.g., "static int (*fp)(int);", nor a
+  macro in the type, i.e., call syntax followed by a name and then ";", "{", or "=", e.g., "static M(a) x;".
+*/
+specifier_call_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        // the token after the first specifier
+        set_int[specifier_call_secondtoken, next_token()]
+
+        // not "extern", which starts an extern definition
+        (options { greedy = true; } :
+            {
+                LA(1) == STATIC
+                || LA(1) == INLINE
+                || LA(1) == REGISTER
+                || LA(1) == CONST
+                || LA(1) == VOLATILE
+            }?
+            .
+        )+
+
+        (
+            // a macro in the type, e.g., "static M(a) x;"
+            (macro_type_detector)=>
+            NAME
+            throw_exception[true] |
+
+            { LA(1) == NAME && next_token() == LPAREN }?
+            NAME
+
+            (
+                // a function pointer, i.e., followed by the rest of a function
+                (function_pointer_name_grammar declaration_paren_function_rest)=>
+                function_pointer_name_grammar
+                throw_exception[true] |
+
+                paren_pair
+            ) |
+
+            // a name before a struct or union, which ends the type, e.g., "static __always_inline struct x *f(void) {"
+            // or "static __init const struct x *f(void) {"
+            { LA(1) == NAME && (next_token() == STRUCT || next_token() == UNION || next_token() == CONST) }?
+            NAME
+
+            (CONST)*
+
+            { LA(1) == STRUCT || LA(1) == UNION }?
+        )
+;
+
+/*
+  asm_volatile_start
+
+  The start of a C statement of a name or "asm" before "volatile", e.g., "asm_inline volatile (...)" or
+  "__asm__ __volatile__ goto (...)", which is not a declaration.
+*/
+asm_volatile_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && (LA(1) == NAME || LA(1) == ASM)
+            && next_token() == VOLATILE
+        }?
+        // the token after the first part
+        set_int[specifier_call_secondtoken, next_token()]
+
+        .
+
+        VOLATILE
+;
+
+/*
+  name_other_start
+
+  The start of a C statement of a name before a block, e.g., "BTREE_TYPE_HEAD { ... };", or before "const" and a struct
+  or union, e.g., "__bpf_kfunc const struct x *f(void) {", which is not a declaration.
+*/
+name_other_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && LA(1) == NAME
+            && (next_token() == LCURLY || next_token() == CONST)
+        }?
+        // the token after the first part
+        set_int[specifier_call_secondtoken, next_token()]
+
+        NAME
+
+        (
+            LCURLY |
+
+            (CONST)+
+            { LA(1) == STRUCT || LA(1) == UNION }?
+        )
+;
+
+/*
+  specifier_call
+
+  A C statement of specifiers before a name and call syntax, which is a macro call when perform_call_check() says so,
+  and otherwise an expression statement of the kind of call it finds.
+*/
+specifier_call[] {
+        CALL_TYPE type = NOCALL;
+        bool isempty = false;
+        int call_count = 1;
+
+        ENTRY_DEBUG
+} :
+        {
+            isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && perform_call_check(type, isempty, call_count, specifier_call_secondtoken)
+            && type == MACRO
+        }?
+        macro_call |
+
+        expression_statement[type, call_count]
+;
+
+/*
+  declaration_specifier_only_start
+
+  The start of a C declaration of a single specifier and nothing else, e.g., "static;" or "__weak;".
+*/
+declaration_specifier_only_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && next_token() == TERMINATE
+            && (
+                LA(1) == STATIC
+                || LA(1) == EXTERN
+                || LA(1) == INLINE
+                || LA(1) == REGISTER
+                || LA(1) == CONST
+                || LA(1) == VOLATILE
+                || LA(1) == RESTRICT
+                || LA(1) == NORETURN
+                || LA(1) == COMPLEX
+                || LA(1) == IMAGINARY
+                || LA(1) == THREAD_LOCAL
+                || LA(1) == BLOCK
+                || LA(1) == WEAK
+                || LA(1) == STRONG
+            )
+        }?
+        .
+
+        TERMINATE
+;
+
+/*
+  declaration_specifier_only
+
+  A C declaration of a single specifier and nothing else.
+*/
+declaration_specifier_only[] { ENTRY_DEBUG } :
+        variable_declaration_statement[1]
+;
+
+/*
+  expression_other_start
+
+  The start of a C statement whose first token cannot start a type, e.g., "sizeof(x);", "'c';", "_Generic(x, int: 1);",
+  or ".name = x,", so it is not a declaration.
+*/
+expression_other_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        { expression_other_scan() }?
+        .
+;
+
+/*
+  expression_other
+
+  A C statement whose first token cannot start a type, which is a macro call when perform_call_check() says so, and
+  otherwise an expression statement of the kind of call it finds.
+*/
+expression_other[] {
+        CALL_TYPE type = NOCALL;
+        bool isempty = false;
+        int call_count = 1;
+
+        ENTRY_DEBUG
+} :
+        {
+            isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && perform_call_check(type, isempty, call_count, 0)
+            && type == MACRO
+        }?
+        macro_call |
+
+        expression_statement[type, call_count]
+;
+
+/*
+  type_definition_specifier_check
+
+  The start of a C struct, union, or enum definition after specifiers, e.g., "static struct {",
+  "static const struct s {", "extern struct s {", or "static enum {". The name is as for type_definition_simple_check.
+*/
+type_definition_specifier_check[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (options { greedy = true; } :
+            STATIC | CONST | VOLATILE | EXTERN | INLINE | REGISTER | THREAD_LOCAL |
+
+            { next_token() != LPAREN }?
+            ATOMIC |
+
+            ALIGNAS
+            paren_pair
+        )+
+
+        (
+            STRUCT
+            set_int[type_definition_specifier_element, SSTRUCT] |
+
+            UNION
+            set_int[type_definition_specifier_element, SUNION] |
+
+            ENUM
+            set_int[type_definition_specifier_element, 0]
+        )
+
+        (identifier ((paren_pair)? identifier)?)?
+
+        // an enum may have an underlying type, e.g., "const enum e : unsigned int {"
+        (
+            { type_definition_specifier_element == 0 }?
+            enum_underlying_type
+        )?
+
+        LCURLY
+;
+
+/*
+  type_definition_specifier
+
+  A C struct, union, or enum definition after specifiers.
+*/
+type_definition_specifier[] { ENTRY_DEBUG } :
+        { type_definition_specifier_element == 0 }?
+        enum_definition |
+
+        struct_union_definition[type_definition_specifier_element]
+;
+
+/*
+  function_general_start
+
+  The start of a C function declaration or definition with a type of any parts, e.g., "static void f(int x) {" or
+  "static void f(int x) __attr(a);". The type is as for declaration_general_start, and the name is followed by the rest
+  of a function: an optional macro, the parameter list, what follows it, e.g., macros, and then "{", ";", or "=". In a
+  function body, one that ends with ";" is a variable, so it is not matched.
+*/
+function_general_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        int fla = 0;
+        int type_count = 0;
+        bool is_main = false;
+        bool empty = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (options { greedy = true; } :
+            { !((c_name_token(LA(1)) || LA(1) == ASM) && next_token() == LPAREN) }?
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )*
+
+        // a type with at least one part that is not a specifier, except for "main" with no type at all, e.g., "main() {"
+        { declaration_general_type_parts > 0 || (LA(1) == MAIN && declaration_general_type_count == 0) }?
+        set_bool[is_main, LA(1) == MAIN]
+        function_general_name
+        set_bool[empty, next_token() == RPAREN]
+
+        // the parameters are parsed with the same counts, so keep the count of the type
+        set_int[type_count, declaration_general_type_count]
+
+        function_rest[fla]
+
+        set_int[declaration_general_type_count, type_count]
+
+        // in a function body, a function declaration that ends with ";" is a variable, unless the parameter list is
+        // empty or it is "main"
+        {
+            fla == LCURLY
+            || fla == EQUAL
+            || (fla == TERMINATE && (!inTransparentMode(MODE_FUNCTION_BODY) || empty || is_main))
+        }?
+        set_int[function_general_kind, fla == LCURLY ? FUNCTION : FUNCTION_DECL]
+;
+
+/*
+  declaration_paren_start
+
+  The start of a C variable declaration with a parenthesized list after the name, e.g., "int foo(), x;",
+  "a b(*c), d(*e);", "a b(c(d));", or in a function body, "T t(a, b);". The type is as for declaration_general_start.
+  It is a variable when the rest is that of a function followed by "," (a list of declarators), or by ";" in a function
+  body with a list that is not empty, or when it is not the rest of a function and the list is not empty, e.g.,
+  "__failure __msg(\"m\") int f(void) {".
+*/
+declaration_paren_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+        declaration_general_specifiers = 0;
+
+        int type_count = 0;
+        int type_parts = 0;
+        int specifiers = 0;
+        bool last_specifier = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (options { greedy = true; } :
+            { !((c_name_token(LA(1)) || LA(1) == ASM) && next_token() == LPAREN) }?
+            set_int[specifiers, declaration_general_specifiers]
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+            set_bool[last_specifier, declaration_general_specifiers > specifiers]
+        )*
+
+        // the name and the rest are checked with the same counts, so keep the counts of the type
+        set_int[type_count, declaration_general_type_count]
+        set_int[type_parts, declaration_general_type_parts]
+        set_int[specifiers, declaration_general_specifiers]
+
+        (
+            (declaration_paren_name_check)=>
+            declaration_paren_name_rest |
+
+            (declaration_paren_lists[type_count, type_parts, specifiers, last_specifier])=>
+            declaration_paren_lists[type_count, type_parts, specifiers, last_specifier] |
+
+            set_int[declaration_general_type_count, type_count]
+            set_int[declaration_general_type_parts, type_parts]
+            set_int[declaration_general_specifiers, specifiers]
+
+            // a function pointer in a list of declarators, e.g., "int (*f)(void), i;"
+            (options { greedy = true; } :
+                { LA(1) == NAME || LA(1) == VOID }?
+                (NAME | VOID)
+                set_int[declaration_general_type_count, declaration_general_type_count + 1]
+            )?
+            { declaration_general_type_count > declaration_general_specifiers }?
+            set_int[type_count, declaration_general_type_count]
+            function_pointer_name_grammar
+            parameter_list
+            set_int[declaration_general_type_count, type_count]
+            COMMA
+        )
+;
+
+/*
+  declaration_paren_lists
+
+  For declaration_paren_start, with the counts of the type so far, no name before the lists, a type of at least two
+  parts other than specifiers, with the last part maybe a name before the lists, and lists that are not the rest of a
+  function, e.g., "const struct s (*p)[];" or "unsigned int (*f)(unsigned int (*g)(int));", but not "s8 (*p)[2];". A
+  specifier as the last part is not part of the type.
+*/
+declaration_paren_lists[int type_count, int type_parts, int specifiers, bool last_specifier] {
+        declaration_general_type_count = type_count;
+        declaration_general_type_parts = type_parts;
+        declaration_general_specifiers = specifiers;
+
+        ENTRY_DEBUG
+} :
+        (options { greedy = true; } :
+            { c_name_token(LA(1)) && next_token() == LPAREN }?
+            .
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+            set_bool[last_specifier, false]
+        )?
+
+        {
+            declaration_general_type_count - declaration_general_specifiers >= 2
+            && LA(1) == LPAREN
+            && next_token() != RPAREN
+        }?
+        set_int[type_count, declaration_general_type_count - (last_specifier ? 1 : 0)]
+
+        (options { greedy = true; } : paren_pair)+
+
+        set_int[declaration_general_type_count, type_count]
+;
+
+/*
+  declaration_paren_name_check
+
+  For declaration_paren_start, a type with a part that is not a specifier, then the name and the rest after it.
+*/
+declaration_paren_name_check[] { ENTRY_DEBUG } :
+        { declaration_general_type_parts > 0 }?
+        declaration_paren_name_rest
+;
+
+/*
+  declaration_paren_name_rest
+
+  For declaration_paren_start, the name and the rest after it.
+*/
+declaration_paren_name_rest[] {
+        int fla = 0;
+        bool nonempty = false;
+        int type_count = 0;
+
+        ENTRY_DEBUG
+} :
+        function_general_name
+
+        // whether the list after the name is not empty
+        set_bool[nonempty, next_token() != RPAREN]
+
+        // the parameters are parsed with the same counts, so keep the count of the type
+        set_int[type_count, declaration_general_type_count]
+
+        (
+            // a list that is not a parenthesized name or a function pointer name, then other lists, e.g.,
+            // "void M(2)(int a) {", "int CONCAT(a, b)(void);", "int __printf(1, 0) (*f)(const char *fmt);", or
+            // "unsigned int (*f(u64 m))(int x) {"
+            (declaration_paren_lists_check)=>
+            paren_pair
+            set_int[declaration_general_type_count, type_count] |
+
+            // in a function body, ";" ends a variable only when the list is not empty, e.g., "T t(a);", unlike
+            // "char *f();"
+            (declaration_paren_function_rest)=>
+            function_rest[fla]
+            set_int[declaration_general_type_count, type_count]
+            { fla == COMMA || (fla == TERMINATE && inTransparentMode(MODE_FUNCTION_BODY) && nonempty) }? |
+
+            // a function pointer, i.e., followed by the rest of a function, e.g., "void __noreturn (*f)(int);"
+            (function_pointer_name_grammar declaration_paren_function_rest)=>
+            function_pointer_name_grammar
+            throw_exception[true] |
+
+            // not the rest of a function, with a list that is not empty, whatever follows it except another list, e.g.,
+            // "const struct s (*p)[];", but not "f(x)(y)"
+            { nonempty }?
+            paren_pair
+            { LA(1) != LPAREN }?
+            set_int[declaration_general_type_count, type_count]
+        )
+;
+
+/*
+  declaration_paren_lists_check
+
+  For declaration_paren_name_rest, a list that is not a parenthesized name or a function pointer name, then other lists.
+*/
+declaration_paren_lists_check[] { ENTRY_DEBUG } :
+        (function_pointer_name_grammar)=>
+        function_pointer_name_grammar
+        throw_exception[true] |
+
+        {
+            next_token() != RPAREN
+            && !(LA(scan_skip(2)) == NAME && LA(scan_skip(scan_skip(2) + 1)) == RPAREN)
+        }?
+        paren_pair
+        (paren_pair)+
+        (TERMINATE | LCURLY | EQUAL | COMMA)
+;
+
+/*
+  declaration_paren_function_rest
+
+  The rest of a function, for declaration_paren_start.
+*/
+declaration_paren_function_rest[] { int fla = 0; ENTRY_DEBUG } :
+        function_rest[fla]
+;
+
+/*
+  function_general_name
+
+  The name of a general function. Not a name that starts a macro in the type, i.e., call syntax followed by a name and
+  then ";", "{", or "=", e.g., "f(int x) M {", where "M" is the name of a variable.
+*/
+function_general_name[] { ENTRY_DEBUG } :
+        (macro_type_detector)=>
+        NAME
+        throw_exception[true] |
+
+        declaration_index_attribute_name |
+
+        // "asm" with an argument list that is not a string, e.g., "register void *p asm(REG);"
+        ASM
+;
+
+/*
+  function_general
+
+  A C function declaration or definition with a type of any parts.
+*/
+function_general[] { ENTRY_DEBUG } :
+        { function_general_kind == FUNCTION }?
+        function_definition[declaration_general_type_count] |
+
+        function_declaration[declaration_general_type_count]
+;
+
+/*
+  declaration_general
+
+  A C variable declaration with a type of any parts.
+*/
+declaration_general[] { ENTRY_DEBUG } :
+        variable_declaration_statement[declaration_general_type_count]
+;
+
+/*
+  call_other_start
+
+  The start of a C statement with a call that call_statement_start does not match, e.g., "guard(mutex)(&lock);",
+  "this_cpu_ptr(x)[i].a = 1;", or "f(0), f(1);", when perform_call_check() says it is a call. Not a "(*" or a
+  parenthesized name, e.g., "guard(mvm)(mvm);", which may be a declarator.
+*/
+call_other_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        CALL_TYPE type = NOCALL;
+        bool isempty = false;
+        int call_count = 1;
+
+        ENTRY_DEBUG
+} :
+        // without the preprocessor option, there is no call check, and it is an expression statement
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && LA(1) == NAME
+            && call_other_scan()
+            && (
+                !isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+                || (perform_call_check(type, isempty, call_count, LPAREN) && type == CALL)
+            )
+        }?
+        NAME
+;
+
+/*
+  call_other
+
+  A C statement with a call that call_statement_start does not match.
+*/
+call_other[] {
+        CALL_TYPE type = NOCALL;
+        bool isempty = false;
+        int call_count = 1;
+
+        ENTRY_DEBUG
+} :
+        {
+            isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && perform_call_check(type, isempty, call_count, LPAREN)
+        }?
+        expression_statement[type, call_count] |
+
+        expression_statement
+;
+
+/*
+  declaration_attribute_start
+
+  The start of a C variable declaration with an attribute macro, e.g., "u32 type __aligned(8);",
+  "char _license[] SEC(\"license\") = \"GPL\";", or "int f(int a) __weak;". The name before the argument list is the
+  name of the variable, and the names before it, each with an optional index without parentheses, are its type. Either
+  the argument list starts with a constant or a string, so it is not a parameter list, or names follow it, and it is
+  not the list of names of a K&R function, e.g., "int f(a, b) int a; int b; {".
+*/
+declaration_attribute_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        declaration_attribute_type_count = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && LA(1) == NAME
+        }?
+        (options { greedy = true; } :
+            { next_token() != LPAREN }?
+            NAME
+
+            // an index without parentheses, e.g., "[]" or "[16]"
+            (options { greedy = true; } :
+                LBRACKET
+                (~(LBRACKET | RBRACKET | LPAREN | RPAREN))*
+                RBRACKET
+            )*
+
+            set_int[declaration_attribute_type_count, declaration_attribute_type_count + 1]
+        )+
+
+        (
+            { declaration_attribute_scan() }?
+            NAME
+
+            paren_pair
+
+            (TERMINATE | EQUAL) |
+
+            // names after the argument list, e.g., "int f(int a) __weak;", but not a K&R function
+            { !declaration_attribute_kr_scan() }?
+            NAME
+
+            paren_pair
+
+            // names, or the keywords "__weak" and "__strong"
+            (options { greedy = true; } : NAME | WEAK | STRONG)+
+
+            TERMINATE
+        )
+;
+
+/*
+  declaration_attribute
+
+  A C variable declaration with an attribute macro.
+*/
+declaration_attribute[] { ENTRY_DEBUG } :
+        variable_declaration_statement[declaration_attribute_type_count]
+;
+
+/*
+  call_error_start
+
+  The start of a C/C++ call statement of a function named "error", e.g., "error(\"m\");", where "error" is also a
+  preprocessor keyword.
+*/
+call_error_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        int argumenttoken = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && !inMode(MODE_ACCESS_REGION)
+            && !(inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && LA(1) == ERRORPREC
+        }?
+        ERRORPREC
+
+        call_check_paren_pair[argumenttoken]
+
+        // the call syntax followed by any of these is a call
+        (TERMINATE | TRETURN | PERIOD | EQUAL | ASSIGNMENT)
+;
+
+/*
+  label_error_statement
+
+  A C/C++ label named "error", e.g., "error:", where "error" is also a preprocessor keyword.
+*/
+label_error_statement[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inMode(MODE_ACCESS_REGION)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && LA(1) == ERRORPREC
+            && next_token() == COLON
+        }?
+        label_statement
+;
+
+/*
+  function_pointer_declaration_start
+
+  The start of a C/C++ function pointer declaration, e.g., "int (*fp)(int);", "void (*fp)(void);",
+  "typedef int (*fp_t)(int);", or "int (*fp)(int) = f;". In C, the type may have parts before the last name, as for
+  declaration_general_start, e.g., "unsigned long (*fp)(unsigned long) = f;", or may end with other parts, e.g.,
+  "struct s *(*fp)(void);". With parts before a last name, or with a struct, union, or enum, in a function body ";"
+  ends a variable, so it is not matched.
+*/
+function_pointer_declaration_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        int type_count = 0;
+        int type_parts = 0;
+        bool last_name = false;
+        bool has_class = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inMode(MODE_ACCESS_REGION)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_ARGUMENT)
+
+            // in C++, a type of one name or void
+            && (
+                inLanguage(LANGUAGE_C)
+                ? function_pointer_scan()
+                : (LA(1) == NAME || LA(1) == VOID) && next_token() == LPAREN
+            )
+        }?
+        // in C, the parts of the type before the last name
+        (options { greedy = true; } :
+            {
+                inLanguage(LANGUAGE_C)
+                && !((LA(1) == NAME || LA(1) == VOID) && next_token() == LPAREN)
+            }?
+            set_bool[has_class, has_class || LA(1) == STRUCT || LA(1) == UNION || LA(1) == ENUM]
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )*
+
+        // the last part of the type, a name or "void", unless there are other parts, e.g., "struct s *(*fp)(void)"
+        (
+            { LA(1) == NAME || LA(1) == VOID }?
+            (NAME | VOID)
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+            set_bool[last_name, true] |
+
+            { inLanguage(LANGUAGE_C) && declaration_general_type_parts > 0 }?
+        )
+
+        // the parameters are parsed with the same counts, so keep the counts of the type
+        set_int[type_count, declaration_general_type_count]
+        set_int[type_parts, declaration_general_type_parts]
+
+        function_pointer_attribute_name
+
+        eat_optional_macro_call
+
+        parameter_list
+
+        set_int[declaration_general_type_count, type_count]
+
+        // in C, macro calls after the parameter list, e.g., "__printf(2, 3)"
+        (options { greedy = true; } :
+            { inLanguage(LANGUAGE_C) && next_token() == LPAREN }?
+            NAME
+            paren_pair
+        )*
+
+        (
+            EQUAL |
+
+            // in C, a list of function pointers, e.g., "typedef int (*f)(int), (*g)(char);"
+            {
+                inLanguage(LANGUAGE_C)
+                && !(((type_parts > 0 && last_name) || has_class) && inTransparentMode(MODE_FUNCTION_BODY))
+                && function_pointer_list_scan()
+            }?
+            COMMA |
+
+            { !(((type_parts > 0 && last_name) || has_class) && inTransparentMode(MODE_FUNCTION_BODY)) }?
+            TERMINATE
+        )
+;
+
+/*
+  function_pointer_attribute_name
+
+  For function_pointer_declaration_start, the function pointer name, which in C may start with an attribute, e.g.,
+  "(__attribute__((nocf_check)) *f)".
+*/
+function_pointer_attribute_name[] { ENTRY_DEBUG } :
+        (LPAREN C_ATTRIBUTE)=>
+        { inLanguage(LANGUAGE_C) }?
+        LPAREN
+        C_ATTRIBUTE
+        paren_pair
+        function_pointer_name_base
+        RPAREN |
+
+        function_pointer_name_grammar
+;
+
+/*
+  function_pointer_declaration
+
+  A C/C++ function pointer declaration.
+*/
+function_pointer_declaration[] { ENTRY_DEBUG } :
+        function_declaration[declaration_general_type_count]
+;
+
+/*
+  expression_index_start
+
+  The start of a C/C++ expression statement that starts with an indexed name or a member, e.g., "a[i]->b = c;",
+  "a[i].b++;", "a->b[i]->c = d;", "a[N - sizeof(x)];", or "p->main.x = y;". A name, or a member of it, followed by an
+  index cannot start a declaration.
+*/
+expression_index_start[] { bool sawmain = false; ENTRY_DEBUG } :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inMode(MODE_ACCESS_REGION)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && LA(1) == NAME
+        }?
+        NAME
+
+        // "main" may be a member, e.g., "p->main.x = y;"
+        (options { greedy = true; } :
+            (TRETURN | PERIOD)
+            (
+                NAME |
+
+                MAIN
+                set_bool[sawmain, true]
+            )
+        )*
+
+        (
+            // an index, which in C may also end the statement, e.g., "a[N - sizeof(x)];"
+            (options { greedy = true; } : bracket_pair)+
+            (
+                TRETURN | PERIOD | EQUAL | ASSIGNMENT | OPERATORS | LPAREN |
+
+                { inLanguage(LANGUAGE_C) }?
+                TERMINATE
+            ) |
+
+            // no index, after a "main" member
+            { sawmain }?
+            (TRETURN | PERIOD | EQUAL | ASSIGNMENT | OPERATORS | LPAREN)
+        )
+;
+
+/*
+  expression_statement_start
+
+  The start of a C/C++ expression statement which is not a call, e.g., "x = 0;", "x->y += 1;", "x++;", "a.b = c;",
+  "*p = 0;", "5;", "(void)x;", "++x;", "\"str\";", "x ? a : b;", "x, y;", or a name alone, e.g., the Linux
+  "fallthrough;" or "asm;". A leading constant, "(", or operator is unambiguously an expression, since none of those can start a
+  declaration, label, or call.
+*/
+expression_statement_start[] { ENTRY_DEBUG } :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inMode(MODE_ACCESS_REGION)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_FRIEND)
+            && !inTransparentMode(MODE_CONDITION)
+            && (
+                LA(1) == NAME
+                || LA(1) == ERRORPREC
+                || (LA(1) == ASM && next_token() == TERMINATE)
+
+                // a word that is a name in C, e.g., "line"
+                || (
+                    inLanguage(LANGUAGE_C)
+                    && (
+                        LA(1) == LINE
+                        || LA(1) == DEFINE
+                        || LA(1) == INCLUDE
+                        || LA(1) == PRAGMA
+                        || LA(1) == UNDEF
+                        || LA(1) == IFDEF
+                        || LA(1) == IFNDEF
+                        || LA(1) == ELIF
+                        || LA(1) == ENDIF
+                        || LA(1) == WARNING
+                    )
+                )
+                || LA(1) == MULTOPS
+                || LA(1) == CONSTANTS
+                || LA(1) == STRING_START
+                || LA(1) == LPAREN
+                || LA(1) == OPERATORS
+            )
+
+            // not a template or scoped name, which is rarely assigned to, and costly to parse when it is a type, e.g.,
+            // "std::vector<int> v;"
+            && !(inLanguage(LANGUAGE_CXX) && LA(1) == NAME && (next_token() == TEMPOPS || next_token() == DCOLON))
+        }?
+        (
+            MULTOPS | CONSTANTS | STRING_START | LPAREN | OPERATORS |
+
+            // "error" is also a preprocessor keyword
+            compound_name
+
+            (
+                EQUAL | ASSIGNMENT | OPERATORS | PERIOD | TERMINATE | QMARK | COMMA | RCURLY | EOF |
+
+                // in C++, "<" after a name may start a declaration
+                { inLanguage(LANGUAGE_C) }?
+                (TEMPOPS | TEMPOPE) |
+
+                // "&" followed by a name is a declaration, e.g., "a & b;", but not by "~" or a constant
+                { inLanguage(LANGUAGE_C) }?
+                REFOPS
+                { LA(1) == DESTOP || LA(1) == CONSTANTS }?
+            )
+        )
+;
+
+/*
+  static_call_expression_start
+
+  The start of a C/C++ statement with a leading "static" or "static const" followed by call syntax and nothing else,
+  e.g., "static DEFINE_SPINLOCK(lock);" or "static const BIN_ATTR(f, 0);" (macros) or even "static int (*fp);" (not a
+  macro, but still not a declaration, since a declaration needs a declarator name after the type, not "("). Either
+  way it is an expression statement, with the specifiers marked up as stray.
+*/
+static_call_expression_start[] {
+        int argumenttoken = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && LA(1) == STATIC
+            && (next_token() == NAME || next_token() == CONST)
+        }?
+        STATIC
+
+        (CONST)?
+
+        NAME
+
+        (
+            // in C, any arguments, e.g., "static DEFINE_PER_CPU(unsigned long, x);"
+            { inLanguage(LANGUAGE_C) }?
+            paren_pair |
+
+            call_check_paren_pair[argumenttoken]
+        )
+
+        TERMINATE
+;
+
+/*
+  expression_statement_simple
+
+  A C/C++ expression statement which is not a call.
+*/
+expression_statement_simple[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        expression_statement
+;
+
+/*
+  single_macro_start
+
+  The start of a C statement of a macro of only a name before a keyword, e.g., "CASES return x;" or "asm goto (...)",
+  or before parts of a type and then "default", e.g., "A B default:".
+*/
+single_macro_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+        }?
+        (NAME | ASM)
+
+        (
+            { keyword_token_set.member(LA(1)) }? |
+
+            (paren_pair)?
+
+            (options { greedy = true; } : declaration_general_part)+
+
+            DEFAULT
+        )
+;
+
+/*
+  name_call_start
+
+  The start of a C statement of a name and call syntax, e.g., "typeof(x) *p;", "f(x)[i] = 1;", or "X(a) ? b : c;".
+  The name is the only part before the call syntax, so it is not the type of a declaration, unless it is a function
+  pointer, i.e., followed by the rest of a function, e.g., "int (*f)(int);", or a macro in the type, e.g., "M(a) x;".
+  Not a macro label, e.g., "M(x):".
+*/
+name_call_start[] {
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !inMode(MODE_ENUM)
+            && !inTransparentMode(MODE_CONDITION)
+            && !inTransparentMode(MODE_TYPEDEF)
+            && !inTransparentMode(MODE_ARGUMENT)
+            && LA(1) == NAME
+            && next_token() == LPAREN
+        }?
+        (
+            (macro_type_detector)=>
+            NAME
+            throw_exception[true] |
+
+            NAME
+
+            (
+                // a function pointer, i.e., followed by the rest of a function
+                (function_pointer_name_grammar declaration_paren_function_rest)=>
+                function_pointer_name_grammar
+                throw_exception[true] |
+
+                paren_pair
+
+                { LA(1) != COLON }?
+            )
+        )
+;
+
+/*
+  name_call
+
+  A C statement of a name and call syntax, which is a macro call when perform_call_check() says so, and otherwise an
+  expression statement of the kind of call it finds.
+*/
+name_call[] {
+        CALL_TYPE type = NOCALL;
+        bool isempty = false;
+        int call_count = 1;
+
+        ENTRY_DEBUG
+} :
+        {
+            isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && perform_call_check(type, isempty, call_count, LPAREN)
+            && type == MACRO
+        }?
+        macro_call |
+
+        expression_statement[type, call_count]
+;
+
+/*
+  pattern_check_statements
+
+  Statements, declarations, and definitions that must be matched by pattern_check().
+*/
+pattern_check_statements[] {
         int secondtoken = 0;
         int type_count = 0;
         int after_token = 0;
+        STMT_TYPE stmt_type = NONE;
+
+        // detect the declaration/definition type for non-declarative languages, except for C and C++, which are
+        // checked by the statement rules before this
+        if (
+            !inLanguage(LANGUAGE_PYTHON)
+            && !inLanguage(LANGUAGE_JAVASCRIPT)
+            && !inLanguage(LANGUAGE_C)
+            && !inLanguage(LANGUAGE_CXX)
+        )
+            pattern_check(stmt_type, secondtoken, type_count, after_token);
+        else if (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
+            secondtoken = next_token();
+
+        ENTRY_DEBUG
+} :
+        pattern_statement_kind[stmt_type, type_count, secondtoken]
+;
+
+/*
+  pattern_statement_kind
+
+  The statement, declaration, or definition of a kind, with the number of parts of its type and the token after its
+  first part.
+*/
+pattern_statement_kind[STMT_TYPE stmt_type, int type_count, int secondtoken] {
         bool isempty = false;
         int call_count = 1;
-        STMT_TYPE stmt_type = NONE;
         CALL_TYPE type = NOCALL;
-
-        // detect the declaration/definition type for non-declarative languages
-        if (!inLanguage(LANGUAGE_PYTHON))
-            pattern_check(stmt_type, secondtoken, type_count, after_token);
 
         ENTRY_DEBUG
 } :
@@ -2710,7 +7829,8 @@ look_past_rule[void (srcMLParser::*rule)()] returns [int token] {
 
         try {
             (this->*rule)();
-            token = LA(1);
+            token = failed ? -1 : LA(1);
+            failed = false;
         } catch(...) {
             token = -1;
         }
@@ -2726,7 +7846,8 @@ look_past_rule[void (srcMLParser::*rule)()] returns [int token] {
 */
 look_back_two_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         inmode = false;
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -2752,6 +7873,8 @@ look_back_two_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 /*
@@ -2761,7 +7884,8 @@ look_back_two_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
 */
 look_back_three_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         inmode = false;
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -2793,6 +7917,8 @@ look_back_three_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 /* functions */
@@ -2980,6 +8106,10 @@ function_tail[] { ENTRY_DEBUG } :
                 { look_past_two(NAME, VOID) == LCURLY }?
                 simple_identifier |
 
+                // another function head, e.g., "int f(a)" in "int f(int a) int f(a) int a; {" for an "#else"
+                (kr_function_head_check)=>
+                kr_function_head |
+
                 parameter
                 (MULTOPS | simple_identifier | COMMA)*
                 TERMINATE
@@ -3042,7 +8172,7 @@ trailing_return[] { int type_count = 0; int secondtoken = 0; int after_token = 0
 
         (
             {
-                pattern_check(stmt_type, secondtoken, type_count, after_token, true)
+                declaration_check(stmt_type, secondtoken, type_count, after_token, true)
                 && (
                     stmt_type == FUNCTION
                     || stmt_type == FUNCTION_DECL
@@ -3086,10 +8216,10 @@ function_declarator_list[int& fla, bool inparam] {
             int start = mark();
             ++inputState->guessing;
 
-            try {
-                function_declarator_list_check();
+            try { attempt([&] {
+                function_declarator_list_check_impl(); if (failed) return;
                 fla = TERMINATE;
-            } catch (...) {}
+            }); } catch (...) {}
 
             --inputState->guessing;
             rewind(start);
@@ -3207,7 +8337,7 @@ function_type[int type_count] { bool is_compound = false; ENTRY_DEBUG } :
                 (options { generateAmbigWarnings = false; } :
                     specifier |
 
-                    { look_past_rule(&srcMLParser::identifier) != LPAREN }?
+                    { look_past_rule(&srcMLParser::identifier_impl) != LPAREN }?
                     identifier |
 
                     macro_call
@@ -3380,7 +8510,7 @@ lambda_expression_csharp[] { bool first = true; ENTRY_DEBUG } :
 */
 lambda_expression_cpp[] { ENTRY_DEBUG } :
         {
-            bool iscall = look_past_rule(&srcMLParser::lambda_expression_full_cpp) == LPAREN;
+            bool iscall = look_past_rule(&srcMLParser::lambda_expression_full_cpp_impl) == LPAREN;
 
             if (iscall) {
                 // start a new mode that will end after the argument list
@@ -3513,7 +8643,7 @@ lambda_capture_modifiers[] { LightweightElement element(this); ENTRY_DEBUG } :
 */
 block_lambda_expression[] { ENTRY_DEBUG } :
         {
-            bool iscall = look_past_rule(&srcMLParser::block_lambda_expression_full) == LPAREN;
+            bool iscall = look_past_rule(&srcMLParser::block_lambda_expression_full_impl) == LPAREN;
 
             if (iscall) {
                 // start a new mode that will end after the argument list
@@ -3858,11 +8988,40 @@ property_declaration[] { ENTRY_DEBUG } :
 
   Handles the final portion of an Objective-C property declaration.
 */
-property_declaration_post[] { int type_count = 0;  int secondtoken = 0; int after_token = 0; STMT_TYPE stmt_type = NONE; ENTRY_DEBUG } :
+property_declaration_post[] { ENTRY_DEBUG } :
         (property_attribute_list)*
 
-        { pattern_check(stmt_type, secondtoken, type_count, after_token) }?
-        variable_declaration[type_count]
+        { property_type_guess() }?
+        variable_declaration[declaration_general_type_count]
+;
+
+/*
+  property_type_start
+
+  The type of an Objective-C property declaration, with the number of its parts in declaration_general_type_count. The
+  name is the last name, e.g., "x" in "T x;", or a macro after it, e.g., "API_AVAILABLE" in "T x API_AVAILABLE(m);".
+*/
+property_type_start[] {
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        ENTRY_DEBUG
+} :
+        (options { greedy = true; } :
+            { !property_name_scan() }?
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1] |
+
+            // a macro call before the last name, e.g., "NS_AVAILABLE(10_11)" in "T x NS_AVAILABLE(10_11) M;"
+            (macro_type_detector)=>
+            macro_call_inner
+            set_int[declaration_general_type_count, declaration_general_type_count + 1] |
+
+            // the last name of the type before a block or function pointer, e.g., "T" in "T (^handler)(int);"
+            { property_pointer_scan() }?
+            NAME
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )*
 ;
 
 /*
@@ -3985,6 +9144,19 @@ perform_call_check[CALL_TYPE& type, bool& isempty, int& call_count, int secondto
         type = NOCALL;
 
         last_consumed_guessing_mode = -1;
+
+        // a name alone, from the token buffer, is a call check that fails after the name
+        const int scan_token = call_scan();
+        if (scan_token) {
+            call_count = 0;
+            type = call_failed_type(0, 0, secondtoken);
+        } else {
+
+        // the check does not change the state the scan does not, which is unused after the check
+        const int save_last_consumed = last_consumed;
+        auto save_namestack = namestack;
+        const bool save_isdestructor = isdestructor;
+
         int start = mark();
         inputState->guessing++;
         int save_first = LA(1);
@@ -3994,6 +9166,7 @@ perform_call_check[CALL_TYPE& type, bool& isempty, int& call_count, int secondto
         int postcalltoken = 0;
         call_count = 0;
 
+        bool check_failed = false;
         try {
             // do not mark "< <" as a call in JavaScript
             if (
@@ -4003,95 +9176,44 @@ perform_call_check[CALL_TYPE& type, bool& isempty, int& call_count, int secondto
             )
                 throw antlr::RecognitionException();
 
-            call_check(postnametoken, argumenttoken, postcalltoken, isempty, call_count);
+            call_check_impl(postnametoken, argumenttoken, postcalltoken, isempty, call_count);
 
-            // do not mark "NAME() =>" as a call in JavaScript
-            if (
-                inLanguage(LANGUAGE_JAVASCRIPT)
-                && (
-                    postcalltoken == JS_ARROW
-                    || (postcalltoken == LBRACKET && !inTransparentMode(MODE_DECORATOR_TS))
+            if (failed) {
+                failed = false;
+                check_failed = true;
+            } else {
+                // do not mark "NAME() =>" as a call in JavaScript
+                if (
+                    inLanguage(LANGUAGE_JAVASCRIPT)
+                    && (
+                        postcalltoken == JS_ARROW
+                        || (postcalltoken == LBRACKET && !inTransparentMode(MODE_DECORATOR_TS))
+                    )
                 )
-            )
-                throw antlr::RecognitionException();
+                    throw antlr::RecognitionException();
 
-            // call syntax succeeded
-            type = CALL;
+                // call syntax succeeded
+                type = call_success_type(postcalltoken, save_first);
 
-            // call syntax succeeded, however post-call token is not legitimate
-            if (
-                isoption(parser_options, SRCML_PARSER_OPTION_CPP)
-                && (
-                    (
-                        (
-                            !inLanguage(LANGUAGE_OBJECTIVE_C)
-                            || !inTransparentMode(MODE_OBJECTIVE_C_CALL)
-                        )
-                        && (
-                            keyword_token_set.member(postcalltoken)
-                            || postcalltoken == NAME
-                            || postcalltoken == VOID
-                        )
-                    )
-                    || (
-                        !inLanguage(LANGUAGE_CSHARP)
-                        && postcalltoken == LCURLY
-                    )
-                    || postcalltoken == EXTERN
-                    || postcalltoken == STRUCT
-                    || postcalltoken == UNION
-                    || postcalltoken == CLASS
-                    || postcalltoken == CXX_CLASS
-                    || (
-                        !inLanguage(LANGUAGE_CSHARP)
-                        && !inTransparentMode(MODE_INTERNAL_END_CURLY)
-                        && postcalltoken == RCURLY
-                    )
-                    || postcalltoken == TEMPLATE
-                    || postcalltoken == INLINE
-                    || postcalltoken == PUBLIC
-                    || postcalltoken == PRIVATE
-                    || postcalltoken == PROTECTED
-                    || postcalltoken == SIGNAL
-                    || postcalltoken == ATREQUIRED
-                    || postcalltoken == ATOPTIONAL
-                    || postcalltoken == STATIC
-                    || postcalltoken == CONST
-                )
-                && (save_first != DECLTYPE)
-            )
-                type = MACRO;
-
-            if (inLanguage(LANGUAGE_CSHARP) && (postcalltoken == LAMBDA || postcalltoken == EQUAL))
-                type = NOCALL;
-
+            }
         } catch (...) {
-            type = NOCALL;
-
-            if (isoption(parser_options, SRCML_PARSER_OPTION_CPP) && argumenttoken != 0 && postcalltoken == 0)
-                type = MACRO;
-
-            // single macro call followed by statement_cfg
-            else if (
-                isoption(parser_options, SRCML_PARSER_OPTION_CPP)
-                && secondtoken != -1
-                && (
-                    keyword_token_set.member(secondtoken)
-                    || secondtoken == LCURLY
-                    || secondtoken == 1 /* EOF */
-                    || secondtoken == PUBLIC
-                    || secondtoken == PRIVATE
-                    || secondtoken == PROTECTED
-                )
-            )
-                type = MACRO;
+            check_failed = true;
         }
+
+        if (check_failed)
+            type = call_failed_type(argumenttoken, postcalltoken, secondtoken);
 
         if (type == CALL && postnametoken == 1)
             type = NOCALL;
 
         inputState->guessing--;
         rewind(start);
+
+        last_consumed = save_last_consumed;
+        namestack = std::move(save_namestack);
+        isdestructor = save_isdestructor;
+
+        }
 
         ENTRY_DEBUG
 } :;
@@ -4254,12 +9376,30 @@ perform_ternary_check[] returns [bool is_ternary] {
         is_ternary = false;
 
         last_consumed_guessing_mode = -1;
+
+        // the check from the token buffer, with the same changes to the state as the check
+        bool scan_qmark = false;
+        const unsigned int scan_end = ternary_scan(scan_qmark);
+        if (scan_end) {
+            if (scan_qmark)
+                is_qmark = true;
+            if (!is_qmark && (LA(scan_end) == TERMINATE || LA(scan_end) == LCURLY))
+                skip_ternary = true;
+        } else {
+
+        // the check does not change the state the scan does not, which is unused after the check
+        const int save_last_consumed = last_consumed;
+        auto save_namestack = namestack;
+        const bool save_isdestructor = isdestructor;
+
         int start = mark();
         inputState->guessing++;
 
         try {
-            ternary_check();
-            if (
+            ternary_check_impl();
+            if (failed)
+                failed = false;
+            else if (
                 LA(1) == QMARK
                 && (
                     !inLanguage(LANGUAGE_JAVASCRIPT)
@@ -4281,6 +9421,11 @@ perform_ternary_check[] returns [bool is_ternary] {
 
         inputState->guessing--;
         rewind(start);
+
+        last_consumed = save_last_consumed;
+        namestack = std::move(save_namestack);
+        isdestructor = save_isdestructor;
+        }
 
         ENTRY_DEBUG
 } :;
@@ -4595,9 +9740,30 @@ control_initialization[] { int type_count = 0; int secondtoken = 0; int after_to
         control_initialization_action
 
         (
-            // explicitly check for a variable declaration since it can easily be confused with an expression
-            { pattern_check(stmt_type, secondtoken, type_count, after_token) && stmt_type == VARIABLE }?
+            // a C variable declaration with a type of any parts, e.g., "int i = 0" or "struct s *p = h"
+            (declaration_general_start)=>
+            control_initialization_variable_declaration[declaration_general_type_count] |
+
+            // a C variable declaration with an index of any expression or an attribute, e.g., "int a[N + 1] = {}"
+            (declaration_index_attribute_start[true])=>
+            control_initialization_variable_declaration[declaration_general_type_count] |
+
+            // explicitly check for a variable declaration since it can easily be confused with an expression, except
+            // for C, which is checked above
+            {
+                !inLanguage(LANGUAGE_C)
+                && declaration_check(stmt_type, secondtoken, type_count, after_token)
+                && stmt_type == VARIABLE
+            }?
             control_initialization_variable_declaration[type_count] |
+
+            // a C initialization of one part of a type followed by ":", e.g., "for (a : b)", is a range
+            (control_initialization_range_check)=>
+            {
+                setMode(MODE_RANGED_FOR);
+            }
+
+            expression |
 
             { if (secondtoken == COLON)
                 setMode(MODE_RANGED_FOR);
@@ -4605,6 +9771,25 @@ control_initialization[] { int type_count = 0; int secondtoken = 0; int after_to
 
             expression
         )
+;
+
+/*
+  control_initialization_range_check
+
+  A C "for" initialization of one part of a type followed by ":", e.g., "a : b" or "struct s : x".
+*/
+control_initialization_range_check[] {
+        declaration_general_type_parts = 0;
+
+        ENTRY_DEBUG
+} :
+        {
+            inLanguage(LANGUAGE_C)
+            && !initialization_expression_scan()
+        }?
+        declaration_general_part
+
+        COLON
 ;
 
 /*
@@ -5389,7 +10574,7 @@ using_aliasing[] { int type_count = 0; int secondtoken = 0; int after_token = 0;
 
         (
             {
-                pattern_check(stmt_type, secondtoken, type_count, after_token)
+                declaration_check(stmt_type, secondtoken, type_count, after_token)
                 && (
                     stmt_type == FUNCTION_DECL
                     || stmt_type == FUNCTION
@@ -5692,7 +10877,7 @@ objective_c_class[] { bool first = true; ENTRY_DEBUG } :
   protocol
 */
 protocol[] { ENTRY_DEBUG } :
-        { look_past_rule(&srcMLParser::protocol_declaration) == TERMINATE }?
+        { look_past_rule(&srcMLParser::protocol_declaration_impl) == TERMINATE }?
         protocol_declaration |
 
         protocol_definition
@@ -6079,7 +11264,7 @@ class_header_base[] { bool insuper = false; ENTRY_DEBUG } :
         {
             setMode(MODE_CLASS_NAME);
 
-            class_namestack.push(LT(1)->getText());
+            class_namestack.push(std::string(LT(1)->getText()));
         }
 
         // suppress ()* warning
@@ -6450,6 +11635,13 @@ rcurly[] { bool waslambda = inTransparentMode(MODE_LAMBDA_JS); bool wasblock = f
 
             // end the current mode for the block; do not end more than one since they may be nested
             if (!inLanguage(LANGUAGE_JAVASCRIPT)) {
+
+                // a "}" without a block is an error for the start rule, as when endMode() throws, without the cost of an exception
+                if (size() <= 1) {
+                    failed = true;
+                    return;
+                }
+
                 endMode(MODE_TOP);
             }
             // special case for JavaScript function expressions enclosed in operator or call parentheses
@@ -6785,11 +11977,20 @@ statement_part[] {
         }?
         macro_call |
 
+        // C K&R function parameters, e.g., "int a;" in "int f(a) int a; {"
+        {
+            inLanguage(LANGUAGE_C)
+            && inMode(MODE_FUNCTION_TAIL)
+            && kr_parameter_guess()
+        }?
+        kr_parameter[declaration_general_type_count] |
+
         // K&R function parameters
         {
             (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))
             && inMode(MODE_FUNCTION_TAIL)
-            && pattern_check(stmt_type, secondtoken, type_count, after_token)
+            && !inLanguage(LANGUAGE_C)
+            && declaration_check(stmt_type, secondtoken, type_count, after_token)
             && stmt_type == VARIABLE
             && after_token != LCURLY
         }?
@@ -7335,12 +12536,21 @@ condition_inner[] {
         int after_token = 0;
         STMT_TYPE stmt_type = NONE;
 
-        pattern_check(stmt_type, secondtoken, type_count, after_token);
+        // a C condition is checked for a declaration by condition_declaration_check
+        if (!inLanguage(LANGUAGE_C))
+            declaration_check(stmt_type, secondtoken, type_count, after_token);
 
         if (stmt_type == VARIABLE) {
             startNewMode(MODE_INTERNAL_END_PAREN);
         }
 } :
+        // a C declaration, e.g., "if (int a = 0)"
+        (condition_declaration_check)=>
+        {
+            startNewMode(MODE_INTERNAL_END_PAREN);
+        }
+        control_initialization_variable_declaration[declaration_general_type_count] |
+
         { stmt_type == VARIABLE }?
         control_initialization_variable_declaration[type_count] |
 
@@ -7348,6 +12558,65 @@ condition_inner[] {
         expression |
 
         rparen[false]
+;
+
+/*
+  condition_declaration_check
+
+  A C declaration in a condition, e.g., "if (int a = 0)" or "while (struct s *p = f())".
+*/
+condition_declaration_check[] {
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        ENTRY_DEBUG
+} :
+        { inLanguage(LANGUAGE_C) && condition_declaration_scan() }?
+
+        // a name before a struct, union, or enum type, e.g., "__iomem" in "__iomem struct s *p", is one more part
+        (options { greedy = true; } :
+            { LA(1) == NAME && (next_token() == STRUCT || next_token() == UNION || next_token() == ENUM) }?
+            NAME
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )?
+
+        condition_declaration_type[false, false]
+;
+
+/*
+  condition_declaration_type
+
+  The type of a C declaration in a condition, and its name. Each part of the type is a specifier, a struct, union, or
+  enum name (only as the first part that is not a specifier), a name, or a "*", and at least one is not a specifier.
+  The name, with any indexes, is followed by "=". With a struct, union, or enum type, the name is optional, and a
+  specifier as the last part is not part of the type.
+*/
+condition_declaration_type[bool is_class, bool last_specifier] {
+        bool class_part = false;
+        int specifiers = declaration_general_specifiers;
+
+        ENTRY_DEBUG
+} :
+        ((NAME | MAIN) (declaration_index[false])* EQUAL)=>
+        { declaration_general_type_parts > 0 }?
+        (NAME | MAIN)
+        (declaration_index[false])*
+        EQUAL |
+
+        // a struct, union, or enum type with no name, e.g., "struct s = 0"
+        { is_class }?
+        (declaration_index[false])*
+        EQUAL
+        set_int[declaration_general_type_count, declaration_general_type_count - (last_specifier ? 1 : 0)] |
+
+        { !(LA(1) == NAME && next_token() == LPAREN) }?
+        set_bool[
+            class_part,
+            declaration_general_type_parts == 0 && (LA(1) == STRUCT || LA(1) == UNION || LA(1) == ENUM)
+        ]
+        declaration_general_part
+        set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        condition_declaration_type[is_class || class_part, declaration_general_specifiers > specifiers]
 ;
 
 /*
@@ -7374,7 +12643,7 @@ pattern_check[STMT_TYPE& type, int& token, int& type_count, int& after_token, bo
         int fla = 0;
 
         try {
-            pattern_check_core(
+            pattern_check_core_impl(
                 token,
                 fla,
                 type_count,
@@ -7388,6 +12657,12 @@ pattern_check[STMT_TYPE& type, int& token, int& type_count, int& after_token, bo
                 sawdcolon,
                 posin
             );
+            if (failed) {
+                failed = false;
+                if (type == VARIABLE && type_count == 0) {
+                    type_count = 1;
+                }
+            }
         } catch (...) {
             if (type == VARIABLE && type_count == 0) {
                 type_count = 1;
@@ -8377,7 +13652,7 @@ check_global_attribute[] returns [bool flag] {
 */
 throw_exception[bool condition = true] {
         if (condition)
-            throw antlr::RecognitionException();
+            fail();
 } :;
 
 /*
@@ -9622,10 +14897,10 @@ try_linq_expression_complete_inner[int& count_paren] returns [bool success = fal
         int start = mark();
         ++inputState->guessing;
 
-        try {
-            linq_expression_complete_inner(count_paren);
+        try { attempt([&] {
+            linq_expression_complete_inner_impl(count_paren); if (failed) return;
             success = true;
-        } catch (antlr::RecognitionException& e) {
+        }); } catch (antlr::RecognitionException& e) {
             success = false;
         }
 
@@ -9962,10 +15237,11 @@ function_pointer_name_check[] returns [bool is_fp_name = false] {
             int start = mark();
 
             try {
-                function_pointer_name_grammar();
+                function_pointer_name_grammar_impl();
 
                 is_fp_name =
-                    LA(1) == PERIOD
+                    !failed
+                    && (LA(1) == PERIOD
                     || LA(1) == TRETURN
                     || (
                         inLanguage(LANGUAGE_CXX)
@@ -9973,7 +15249,8 @@ function_pointer_name_check[] returns [bool is_fp_name = false] {
                             LA(1) == MPDEREF
                             || LA(1) == DOTDEREF
                         )
-                    );
+                    ));
+                failed = false;
             } catch (...) {}
 
             rewind(start);
@@ -10512,7 +15789,7 @@ keyword_name_inner[bool& iscompound] { namestack.fill(""); ENTRY_DEBUG } :
             )
 
             (options { greedy = true; } :
-                { look_past_rule(&srcMLParser::multops_star) == DCOLON }?
+                { look_past_rule(&srcMLParser::multops_star_impl) == DCOLON }?
                 multops
             )*
         )*
@@ -11939,15 +17216,14 @@ eat_optional_macro_call[] {
 
         try {
             // check for the name
-            if (LA(1) == NAME)
-                match(NAME);
-            else 
-                match(VOID);
+            if (LA(1) == NAME ? matchOrFail(NAME) : matchOrFail(VOID)) {
 
-            // handle the parentheses
-            paren_pair();
+                // handle the parentheses
+                paren_pair_impl();
 
-            success = true;
+                success = !failed;
+            }
+            failed = false;
         } catch (...) {}
 
         inputState->guessing--;
@@ -12450,8 +17726,21 @@ for_like_list_item[] {
 
         ENTRY_DEBUG
 } :
-        // explicitly check for a variable declaration since it can easily be confused with an expression
-        { pattern_check(stmt_type, secondtoken, type_count, after_token) && stmt_type == VARIABLE }?
+        // an Objective-C variable declaration with a type of any parts, e.g., "T *p = q"
+        (declaration_general_start)=>
+        control_initialization_variable_declaration[declaration_general_type_count] |
+
+        // an Objective-C variable declaration with an index of any expression or an attribute, e.g., "T a[N + 1] = {}"
+        (declaration_index_attribute_start[true])=>
+        control_initialization_variable_declaration[declaration_general_type_count] |
+
+        // explicitly check for a variable declaration since it can easily be confused with an expression, except for
+        // Objective-C, which is checked above
+        {
+            !inLanguage(LANGUAGE_C)
+            && declaration_check(stmt_type, secondtoken, type_count, after_token)
+            && stmt_type == VARIABLE
+        }?
         control_initialization_variable_declaration[type_count] |
 
         {
@@ -12825,7 +18114,11 @@ generic_selection_association_type[] {
         }
 
         (
-            { pattern_check(stmt_type, secondtoken, type_count, after_token, true) }?
+            // in C, a type, e.g., "struct s *"
+            (generic_selection_association_type_check)=>
+            variable_declaration_type[declaration_general_type_count + 1] |
+
+            { !inLanguage(LANGUAGE_C) && declaration_check(stmt_type, secondtoken, type_count, after_token, true) }?
             variable_declaration_type[type_count + 1] |
 
             generic_selection_association_default
@@ -12834,6 +18127,25 @@ generic_selection_association_type[] {
         {
             clearMode(MODE_ASSOCIATION_TYPE);
         }
+;
+
+/*
+  generic_selection_association_type_check
+
+  For a C generic selection association, e.g., "struct s *" in "_Generic(x, struct s *: f)", the count of the parts of
+  the type as for declaration_general_start. Any association, including "default", is a type.
+*/
+generic_selection_association_type_check[] {
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        ENTRY_DEBUG
+} :
+        { inLanguage(LANGUAGE_C) }?
+        (options { greedy = true; } :
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )*
 ;
 
 /*
@@ -13031,7 +18343,7 @@ variable_declaration_type[int type_count] { bool is_compound = false; ENTRY_DEBU
                 (options { generateAmbigWarnings = false; } :
                     specifier |
 
-                    { look_past_rule(&srcMLParser::identifier) != LPAREN }?
+                    { look_past_rule(&srcMLParser::identifier_impl) != LPAREN }?
                     identifier |
 
                     macro_call
@@ -13103,7 +18415,7 @@ is_class_type_identifier[] returns [bool is_class_type = false] {
         )
             return is_class_type;
 
-        int token = look_past_rule(&srcMLParser::specifiers_or_macro);
+        int token = look_past_rule(&srcMLParser::specifiers_or_macro_impl);
 
         if (class_tokens_set.member(token))
             is_class_type = true;
@@ -13677,19 +18989,6 @@ rparen[bool markup = true, bool end_control_incr = false] {
                         startNoSkipElement(SCONTENT);
                     }
 
-                    if (cppif_duplicate) {
-                        std::stack<int> open_elements;
-
-                        // Commented-out code
-                        // open_elements.push(STHEN);
-
-                        if (LA(1) != LCURLY && LA(1) != INDENT)
-                            open_elements.push(SPSEUDO_BLOCK);
-
-                        dupMode(open_elements);
-                    }
-
-                    cppif_duplicate = false;
                 }
 
                 // end while condition, etc. and output pseudo block
@@ -13705,16 +19004,6 @@ rparen[bool markup = true, bool end_control_incr = false] {
                         startNoSkipElement(SCONTENT);
                     }
 
-                    if (cppif_duplicate) {
-                        std::stack<int> open_elements;
-
-                        if (LA(1) != LCURLY && LA(1) != INDENT)
-                            open_elements.push(SPSEUDO_BLOCK);
-
-                        dupMode(open_elements);
-                    }
-
-                    cppif_duplicate = false;
                 // end control group and output pseudo block
                 } else if (end_control_incr) {
                     if (inMode(MODE_LIST))
@@ -13724,17 +19013,6 @@ rparen[bool markup = true, bool end_control_incr = false] {
                         startNoSkipElement(SPSEUDO_BLOCK);
                         startNoSkipElement(SCONTENT);
                     }
-
-                    if (cppif_duplicate) {
-                        std::stack<int> open_elements;
-
-                        if (LA(1) != LCURLY && LA(1) != INDENT)
-                            open_elements.push(SPSEUDO_BLOCK);
-
-                        dupMode(open_elements);
-                    }
-
-                    cppif_duplicate = false;
                 } else if (inMode(MODE_LIST | MODE_CONTROL_CONDITION)) {
                     endMode(MODE_CONTROL_CONDITION);
 
@@ -13742,17 +19020,6 @@ rparen[bool markup = true, bool end_control_incr = false] {
                         startNoSkipElement(SPSEUDO_BLOCK);
                         startNoSkipElement(SCONTENT);
                     }
-
-                    if (cppif_duplicate) {
-                        std::stack<int> open_elements;
-
-                        if (LA(1) != LCURLY && LA(1) != INDENT)
-                            open_elements.push(SPSEUDO_BLOCK);
-
-                        dupMode(open_elements);
-                    }
-
-                    cppif_duplicate = false;
                 } else {
                 // end the single mode that started the list; do not end more than one since they may be nested
                 if (inMode(MODE_LIST))
@@ -15155,6 +20422,205 @@ kr_parameter[int type_count] { ENTRY_DEBUG } :
 ;
 
 /*
+  kr_function_head
+
+  For function_tail, a C function head before K&R function parameters, e.g., "int f(a)" in
+  "int f(int a) int f(a) int a; {", where the heads are in an "#if" and an "#else".
+*/
+kr_function_head[] { ENTRY_DEBUG } :
+        (options { greedy = true; } : STATIC | EXTERN | INLINE | CONST)*
+
+        (STRUCT | UNION | ENUM)?
+
+        (options { greedy = true; } : NAME | VOID)+
+
+        (options { greedy = true; } : MULTOPS (NAME)?)*
+
+        paren_pair
+;
+
+/*
+  kr_function_head_check
+
+  A C function head, then K&R function parameters and the start of the body.
+*/
+kr_function_head_check[] { ENTRY_DEBUG } :
+        kr_function_head
+
+        (
+            parameter
+            (MULTOPS | simple_identifier | COMMA)*
+            TERMINATE
+        )+
+
+        LCURLY
+;
+
+/*
+  kr_parameter_check
+
+  A C K&R parameter declaration after the parameter list of a function, e.g., "int a;" in "int f(a) int a; {".
+*/
+kr_parameter_check[] { ENTRY_DEBUG } :
+        (
+            (declaration_general_start)=>
+            declaration_general_start |
+
+            declaration_index_attribute_start[false]
+        )
+;
+
+/*
+  declaration_index_attribute_start
+
+  The start of a C variable declaration with an index of any expression or an attribute after the name, e.g.,
+  "int a[N + 1];" or "int a __attribute__((x)) = 0".
+*/
+declaration_index_attribute_start[bool index_union] {
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        ENTRY_DEBUG
+} :
+        { inLanguage(LANGUAGE_C) && !initialization_expression_scan() }?
+
+        // a name before a struct, union, or enum type, e.g., "__iomem" in "__iomem struct s *p", is one more part
+        (options { greedy = true; } :
+            { LA(1) == NAME && (next_token() == STRUCT || next_token() == UNION || next_token() == ENUM) }?
+            NAME
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )?
+
+        declaration_index_attribute_type[false, false, false, index_union]
+;
+
+/*
+  declaration_index_attribute_type
+
+  The type of a C variable declaration, and its name. Each part of the type is a specifier, a struct, union, or enum
+  name (only as the first part that is not a specifier), a name, or a "*", and at least one is not a specifier. The
+  name, which may be a member, e.g., "b.c", with any indexes and attributes, is followed by ";", ",", "=", or ":". When the type ends with a struct, union,
+  or enum type or a "*", with only specifiers after it, the name is optional before "=" or ":", and a specifier or a
+  "*" as the last part is not part of the type.
+*/
+declaration_index_attribute_type[bool no_name, bool last_specifier, bool last_pointer, bool index_union] {
+        bool class_part = false;
+        bool pointer_part = false;
+        int specifiers = declaration_general_specifiers;
+
+        ENTRY_DEBUG
+} :
+        (declaration_member_name (declaration_index[index_union])* (C_ATTRIBUTE paren_pair)* (TERMINATE | COMMA | EQUAL | COLON))=>
+        { declaration_general_type_parts > 0 }?
+        declaration_member_name
+        (declaration_index[index_union])*
+        (C_ATTRIBUTE paren_pair)*
+        (TERMINATE | COMMA | EQUAL | COLON) |
+
+        // no name, e.g., "struct s = 0" or "int * = 0"
+        { no_name }?
+        (declaration_index[index_union])*
+        (EQUAL | COLON)
+        set_int[declaration_general_type_count, declaration_general_type_count - (last_specifier || last_pointer ? 1 : 0)] |
+
+        // a macro call as the type, e.g., "extern M(T) x __attribute__((a));"
+        (macro_type_detector)=>
+        macro_call_inner
+        set_int[declaration_general_type_parts, declaration_general_type_parts + 1]
+        set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        declaration_index_attribute_type[false, false, false, index_union] |
+
+        { !(LA(1) == NAME && next_token() == LPAREN) }?
+        set_bool[
+            class_part,
+            declaration_general_type_parts == 0 && (LA(1) == STRUCT || LA(1) == UNION || LA(1) == ENUM)
+        ]
+        set_bool[pointer_part, LA(1) == MULTOPS || (LA(1) == NAME && LA(scan_skip(2)) == MULTOPS)]
+        declaration_general_part
+        set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        declaration_index_attribute_type[
+            class_part || pointer_part || (no_name && declaration_general_specifiers > specifiers),
+            declaration_general_specifiers > specifiers,
+            pointer_part,
+            index_union
+        ]
+;
+
+/*
+  declaration_index
+
+  An index after the name of a C variable declaration, e.g., "[N + 1]", that is a complete expression. A union inside
+  it, e.g., "[sizeof(union u)]", is only in a for initialization.
+*/
+declaration_index[bool index_union] { bool is_complex = false; ENTRY_DEBUG } :
+        { index_union || !index_token_scan(UNION) }?
+        variable_identifier_array_grammar_sub[is_complex]
+;
+
+/*
+  macro_type_variable_start
+
+  The start of a C variable declaration with a macro as its type, e.g., "__aligned(64) x;".
+*/
+macro_type_variable_start[] { ENTRY_DEBUG } :
+        { inLanguage(LANGUAGE_C) }?
+        NAME
+
+        paren_pair
+
+        NAME
+
+        TERMINATE
+;
+
+/*
+  single_macro_index_start
+
+  The start of a C statement of a name, then a name with an index that has a union in it, e.g.,
+  "u8 offs[sizeof(union u)];", or a cast to a struct in it, e.g., "char d[sizeof(((struct s *)0)->x)];", where the
+  first name is a macro.
+*/
+single_macro_index_start[] { ENTRY_DEBUG } :
+        { inLanguage(LANGUAGE_C) }?
+        NAME
+
+        (MULTOPS)*
+
+        NAME
+
+        (
+            { index_token_scan(UNION) }?
+            LBRACKET |
+
+            { index_struct_cast_scan() }?
+            LBRACKET
+        )
+;
+
+/*
+  declaration_index_attribute_name
+
+  For declaration_index_attribute_type, the name, including "main" and the words that are names in C, e.g., "line".
+*/
+declaration_index_attribute_name[] { ENTRY_DEBUG } :
+        NAME | MAIN | LINE | WARNING | ERRORPREC | INCLUDE | DEFINE | ELIF | ENDIF | IFDEF | IFNDEF | PRAGMA | UNDEF | WEAK | STRONG
+;
+
+/*
+  declaration_member_name
+
+  For declaration_index_attribute_type, the name, which may be a member, e.g., "b.c" or "p->x".
+*/
+declaration_member_name[] { ENTRY_DEBUG } :
+        declaration_index_attribute_name
+
+        (options { greedy = true; } :
+            (PERIOD | TRETURN)
+            declaration_index_attribute_name
+        )*
+;
+
+/*
   kr_parameter_type
 
   Handles a parameter type in K&R syntax (C).
@@ -15235,7 +20701,7 @@ argument[] { ENTRY_DEBUG } :
         }
 
         (options { greedy = true; } :
-            { inLanguage(LANGUAGE_CSHARP) && look_past_rule(&srcMLParser::identifier) == COLON }?
+            { inLanguage(LANGUAGE_CSHARP) && look_past_rule(&srcMLParser::identifier_impl) == COLON }?
             argument_named_csharp
         )*
 
@@ -15337,8 +20803,25 @@ parameter[] {
         }
 
         (
+            // a C parameter of a type and an optional name, e.g., "const char *s" or "int"
+            (parameter_simple_check)=>
+            parameter_type_variable[declaration_general_type_count, VARIABLE] |
+
+            // a C function pointer parameter, e.g., "void (*f)(int)" or "struct s *(*f)(void)"
+            (parameter_function_pointer_check)=>
+            function_declaration[declaration_general_type_count]
+            function_identifier
+            (macro_call_check)*
+            parameter_list |
+
+            // a C struct, union, or enum type with no name before ";", e.g., "struct s;" after a K&R parameter list
+            (parameter_class_check)=>
+            parameter_type_variable[1, STRUCT_DECL] |
+
+            // a function pointer parameter, except for C, which is checked above
             {
-                pattern_check(stmt_type, secondtoken, type_count, after_token, true)
+                !inLanguage(LANGUAGE_C)
+                && declaration_check(stmt_type, secondtoken, type_count, after_token, true)
                 && (
                     stmt_type == FUNCTION_DECL
                     || stmt_type == FUNCTION
@@ -15353,6 +20836,193 @@ parameter[] {
             parameter_list |
 
             parameter_type_variable[type_count, stmt_type]
+        )
+;
+
+/*
+  parameter_simple_check
+
+  A C parameter of a type and an optional name, e.g., "const char *s", "struct x *p", "int", or "void". The parts of
+  the type are as for declaration_general_start. With a name, the type is all of the parts before it. With no name,
+  the last part is taken as the name, unless the rest of the type is only specifiers. A single name, e.g., "u32" or
+  the name in a K&R function, is a type.
+*/
+parameter_simple_check[] {
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+        declaration_general_specifiers = 0;
+
+        ENTRY_DEBUG
+} :
+        // a type does not start with "*" or "&", e.g., "*p" or "&a->b" is an argument
+        { inLanguage(LANGUAGE_C) && LA(1) != MULTOPS && LA(1) != REFOPS }?
+        (
+            // a single name, but not before ";", e.g., "__noreturn;" after a function pointer
+            { parameter_simple_name_scan() && LA(scan_skip(2)) != TERMINATE }?
+            (NAME | MAIN)
+            set_int[declaration_general_type_count, 1] |
+
+            // a name before a struct, union, or enum type, e.g., "__user" in "__user struct s *p", is one more part
+            (options { greedy = true; } :
+                { LA(1) == NAME && (next_token() == STRUCT || next_token() == UNION || next_token() == ENUM) }?
+                NAME
+                set_int[declaration_general_type_count, declaration_general_type_count + 1]
+            )?
+
+            parameter_simple_type[declaration_general_type_count > 0]
+        )
+
+        (COMMA | RPAREN | TERMINATE | EQUAL)
+;
+
+/*
+  parameter_function_pointer_check
+
+  A C function pointer parameter, e.g., "void (*f)(int)", "T (*f)(int)", or "struct s *(*f)(void)", or a C function
+  parameter, e.g., "int f(void *p)". The parts of the type are as for declaration_general_start, and for a function
+  pointer the last part may be a name.
+*/
+parameter_function_pointer_check[] {
+        declaration_general_type_count = 0;
+        declaration_general_type_parts = 0;
+
+        int type_count = 0;
+        bool has_parts = false;
+
+        ENTRY_DEBUG
+} :
+        { inLanguage(LANGUAGE_C) }?
+        (options { greedy = true; } :
+            { !((LA(1) == NAME || LA(1) == VOID) && next_token() == LPAREN) }?
+            declaration_general_part
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )*
+
+        // the parameters are parsed with the same counts, so keep the count of the type
+        set_int[type_count, declaration_general_type_count]
+        set_bool[has_parts, declaration_general_type_parts > 0]
+
+        (
+            // a function, e.g., "int f(void *p)"
+            (NAME parameter_list)=>
+            { has_parts }?
+            NAME
+            parameter_list |
+
+            (
+                { LA(1) == NAME || LA(1) == VOID }?
+                (NAME | VOID)
+                set_int[type_count, type_count + 1] |
+
+                { has_parts }?
+            )
+
+            function_pointer_name_grammar
+
+            eat_optional_macro_call
+
+            parameter_list
+        )
+
+        set_int[declaration_general_type_count, type_count]
+
+        (COMMA | RPAREN | TERMINATE | EQUAL)
+;
+
+/*
+  parameter_class_check
+
+  A C struct, union, or enum type with no name before ";", e.g., "struct s;" or "struct s *;".
+*/
+parameter_class_check[] { ENTRY_DEBUG } :
+        { inLanguage(LANGUAGE_C) }?
+        (STRUCT | UNION | ENUM)
+        NAME
+        (MULTOPS)*
+        TERMINATE
+;
+
+/*
+  parameter_enum_names
+
+  For parameter_simple_type, the names after an enum type, each after a ",", as for an enum declaration.
+*/
+parameter_enum_names[] { ENTRY_DEBUG } :
+        (COMMA variable_identifier)=>
+        COMMA
+        variable_identifier
+        parameter_enum_names |
+;
+
+/*
+  parameter_simple_type
+
+  For parameter_simple_check, the parts of the type and an optional name. With a name before a struct, union, or enum
+  type, a "," must follow a name.
+*/
+parameter_simple_type[bool name_before] { bool last_class = false; bool last_name = false; bool enum_list = false; ENTRY_DEBUG } :
+        (options { greedy = true; } :
+            // not the name of the parameter, unless only specifiers are before it, e.g., "u32" in "const u32"
+            {
+                !parameter_simple_name_scan() || (LA(1) == NAME && declaration_general_type_count == declaration_general_specifiers)
+            }?
+            (
+                // an enum type, as for an enum declaration, with the names after it separated by ",", so it takes the
+                // first name of the next parameter, e.g., "int" in "enum e, int v", and counts as two parts. When no
+                // name follows a ",", the rest is the next parameter.
+                { LA(1) == ENUM && declaration_general_type_parts == 0 && !class_tokens_set.member(next_token()) }?
+                ENUM
+                variable_identifier
+                parameter_enum_names
+                set_int[declaration_general_type_parts, declaration_general_type_parts + 1]
+                set_int[declaration_general_type_count, declaration_general_type_count + 1]
+                set_bool[enum_list, LA(1) == COMMA]
+                set_bool[last_class, false]
+                set_bool[last_name, false] |
+
+                // a struct or union type without a pointer, e.g., "struct s", but not "struct s *"
+                set_bool[
+                    last_class,
+                    (LA(1) == STRUCT || LA(1) == UNION) && LA(scan_skip(scan_skip(2) + 1)) != MULTOPS
+                ]
+                set_bool[last_name, LA(1) == NAME]
+                declaration_general_part
+            )
+            set_int[declaration_general_type_count, declaration_general_type_count + 1]
+        )+
+
+        (
+            // a name
+            { declaration_general_type_parts > 0 && parameter_simple_name_scan() }?
+            (NAME | MAIN) |
+
+            // no name, so the last part is taken as the name, but not when the rest is only specifiers. An enum type, or
+            // a struct or union type without a pointer, e.g., "struct s", followed by "," is a type of one part. With a
+            // name before a struct, union, or enum type, the last part before "," must be a name, e.g., "tb[]".
+            {
+                declaration_general_type_parts > 0
+                && (
+                    (LA(1) == COMMA && (!name_before || last_name))
+                    || LA(1) == RPAREN
+                    || (LA(1) == TERMINATE && declaration_general_type_parts > 1)
+                )
+            }?
+            set_int[
+                declaration_general_type_count,
+                enum_list || (last_class && LA(1) == COMMA) ? 1
+                : declaration_general_type_count - 1 == declaration_general_specifiers
+                ? declaration_general_type_count : declaration_general_type_count - 1
+            ] |
+
+            // an empty index with no name, e.g., "struct s []" or "struct s *[]"
+            { declaration_general_type_parts > 0 && LA(1) == LBRACKET && next_token() == RBRACKET }?
+            LBRACKET
+            RBRACKET
+            set_int[declaration_general_type_count, last_class ? 1 : declaration_general_type_count] |
+
+            // only specifiers, e.g., "const", with the first one the type
+            { declaration_general_type_parts == 0 && (LA(1) == COMMA || LA(1) == RPAREN || LA(1) == TERMINATE) }?
+            set_int[declaration_general_type_count, 1]
         )
 ;
 
@@ -15380,7 +21050,7 @@ parameter_type_variable[int type_count, STMT_TYPE stmt_type] { bool output_type 
                 && LA(1) != DOTDOTDOT
                 && inTransparentMode(MODE_FUNCTION_TAIL | MODE_ANONYMOUS)
                 && (
-                    (look_past_token = look_past_rule(&srcMLParser::type_identifier)) == COMMA
+                    (look_past_token = look_past_rule(&srcMLParser::type_identifier_impl)) == COMMA
                     || look_past_token == RPAREN
                     || look_past_token == TRETURN
                     || look_past_token == LAMBDA
@@ -15451,7 +21121,7 @@ parameter_type_count[int& type_count, bool output_type = true] {
                     (options { generateAmbigWarnings = false; } :
                         specifier |
 
-                        { look_past_rule(&srcMLParser::identifier) != LPAREN }?
+                        { look_past_rule(&srcMLParser::identifier_impl) != LPAREN }?
                         identifier |
 
                         macro_call
@@ -15579,7 +21249,7 @@ parameter_type[] {
         }
 
         {
-            pattern_check(stmt_type, secondtoken, type_count, after_token)
+            declaration_check(stmt_type, secondtoken, type_count, after_token)
             && (type_count ? type_count : (type_count = 1))
         }?
         // match auto keyword first as a special case; do not warn about ambiguity
@@ -15593,7 +21263,7 @@ parameter_type[] {
                     (options { generateAmbigWarnings = false; } :
                         specifier |
 
-                        { look_past_rule(&srcMLParser::identifier) != LPAREN }?
+                        { look_past_rule(&srcMLParser::identifier_impl) != LPAREN }?
                         identifier |
 
                         macro_call
@@ -15688,7 +21358,9 @@ template_param[] { in_template_param = true; ENTRY_DEBUG } :
 exception
 catch[antlr::RecognitionException&] {
         in_template_param = false;
-        throw antlr::RecognitionException();
+
+        // fail with the flag instead of an exception, which is costly to unwind
+        fail();
 }
 
 /*
@@ -15705,7 +21377,7 @@ template_inner_full[] {
         template_in_parameter_list_full
 
         {
-            pattern_check(stmt_type, secondtoken, type_count, after_token)
+            declaration_check(stmt_type, secondtoken, type_count, after_token)
             && (type_count ? type_count : (type_count = 1))
         }?
         eat_type[type_count]
@@ -17038,121 +22710,6 @@ eol[int directive_token, bool markblockzero] {
 ;
 
 /*
-  cppendif_skip
-*/
-cppendif_skip[] {
-        int prev = -1;
-        int endif_count = 1;
-
-        while (endif_count && LA(1) != 1 /* EOF */) {
-            if (
-                (
-                    prev == PREPROC
-                    && LA(1) == IF
-                )
-                || LA(1) == IFDEF
-                || LA(1) == IFNDEF
-            )
-                ++endif_count;
-
-            if (LA(1) == ENDIF)
-                --endif_count;
-
-            prev = LA(1);
-            consume();
-        }
-} :;
-
-/*
-  cppif_end_count_check
-*/
-cppif_end_count_check[] returns [std::list<int> end_order] {
-        int start = mark();
-        std::list<int> op_stack;
-        ++inputState->guessing;
-
-        std::list<int>::size_type save_size = 0;
-
-        int prev = -1;
-
-        while (
-            LA(1) != ENDIF
-            && !(
-                prev == PREPROC
-                && LA(1) == ELSE
-            )
-            && LA(1) != 1 /* EOF */
-        ) {
-            if (
-                (
-                    prev == PREPROC
-                    && LA(1) == IF
-                )
-                || LA(1) == IFDEF
-                || LA(1) == IFNDEF
-            ) {
-                cppendif_skip();
-                continue;
-            }
-
-            if (LA(1) == ELIF)
-                save_size = end_order.size();
-
-            if (LA(1) == LPAREN)
-                op_stack.push_back(LPAREN);
-
-            if (LA(1) == RPAREN) {
-                if (!op_stack.empty() && op_stack.back() == LPAREN)
-                    op_stack.pop_back();
-                else
-                    end_order.push_back(RPAREN);
-            }
-
-            if (LA(1) == LCURLY)
-                op_stack.push_back(LCURLY);
-
-            if (LA(1) == RCURLY) {
-                if (!op_stack.empty() && op_stack.back() == LCURLY)
-                    op_stack.pop_back();
-                else
-                    end_order.push_back(RCURLY);
-            }
-
-            if (
-                LA(1) == TERMINATE
-                && !wait_terminate_post
-                && (
-                    inTransparentMode(MODE_EXPRESSION | MODE_STATEMENT)
-                    || inMode(MODE_END_CONTROL)
-                )
-            ) {
-                end_order.push_back(TERMINATE);
-            }
-
-            prev = LA(1);
-            consume();
-        }
-
-        if (LA(1) == 1 /* EOF */) {
-            end_order.clear();
-        }
-
-        if (LA(1) == ENDIF)
-            end_order.resize(save_size);
-
-        while (!op_stack.empty() && !end_order.empty()) {
-            op_stack.pop_front();
-            end_order.pop_front();
-        }
-
-        --inputState->guessing;
-
-        rewind(start);
-
-        ENTRY_DEBUG
-} :;
-
-/*
   eol_post
 
   Handles post-processing for EOL.
@@ -17167,60 +22724,6 @@ eol_post[int directive_token, bool markblockzero] {
             case IFDEF :
 
             case IFNDEF :
-                // should work unless also creates a dangling lcurly or lparen, in which case may need to run on everything except else
-                // leaving off for now, with no option; test thoroughly, and then turn on by default
-                #ifdef _MSC_VER
-                #pragma warning (push, 0)
-                #endif
-
-                if (false && !inputState->guessing) {
-                    #ifdef _MSC_VER
-                    #pragma warning (pop)
-                    #endif
-
-                    for (auto& item : cppif_end_count_check()) {
-                        if (item == RCURLY) {
-                            setMode(MODE_TOP | MODE_STATEMENT | MODE_NEST | MODE_LIST | MODE_BLOCK);
-
-                            startNewMode(getMode() | MODE_ISSUE_EMPTY_AT_POP);
-
-                            addElement(SBLOCK);
-                        }
-
-                        if (inTransparentMode(MODE_CONDITION) && item == RPAREN) {
-                            std::stack<int> open_elements;
-                            open_elements.push(SCONDITION);
-
-                            if (number_finishing_elements) {
-                                finish_elements_add.push_back(
-                                    std::make_pair(
-                                        MODE_CONDITION | MODE_LIST | MODE_EXPRESSION | MODE_EXPECT | MODE_ISSUE_EMPTY_AT_POP,
-                                        open_elements
-                                    )
-                                );
-                            } else {
-                                insertModeAfter(
-                                    MODE_CONDITION | MODE_LIST | MODE_EXPRESSION | MODE_EXPECT,
-                                    MODE_CONDITION | MODE_LIST | MODE_EXPRESSION | MODE_EXPECT | MODE_ISSUE_EMPTY_AT_POP,
-                                    open_elements
-                                );
-                            }
-                        }
-
-                        if (item == TERMINATE) {
-                            if (inMode(MODE_CONDITION) && inPrevMode(MODE_IF)) {
-                                cppif_duplicate = true;
-                            } else if (inMode(MODE_LIST | MODE_CONDITION) && inPrevMode(MODE_STATEMENT | MODE_NEST)) {
-                                cppif_duplicate = true;
-                            } else if (inMode(MODE_END_CONTROL) || inMode(MODE_LIST | MODE_CONTROL_CONDITION)) {
-                                cppif_duplicate = true;
-                            } else {
-                                dupDownOverMode(MODE_STATEMENT);
-                            }
-                        }
-                    }
-                }
-
                 // start a new blank mode for the new zeroed blocks
                 if (!cpp_zeromode && markblockzero) {
                     // start a new blank mode for if
@@ -20283,7 +25786,7 @@ perform_accessor_is_name_check_js[] returns [bool isaccessor] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             if (LA(1) == JS_GET || LA(1) == JS_SET) {
                 consume();
 
@@ -20291,12 +25794,12 @@ perform_accessor_is_name_check_js[] returns [bool isaccessor] {
                 if (LA(1) == NAME)
                     consume();
                 else if (LA(1) == LBRACKET)
-                    bracket_pair();
+                    { bracket_pair_impl(); if (failed) return; }
                 else if (literal_tokens_set.member((unsigned int) LA(1)))
-                    literals();
+                    { literals_impl(); if (failed) return; }
 
                 // consume the parameter list
-                paren_pair();
+                paren_pair_impl(); if (failed) return;
 
                 if (
                     LA(1) == COLON
@@ -20306,7 +25809,7 @@ perform_accessor_is_name_check_js[] returns [bool isaccessor] {
                 )
                     isaccessor = true;
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -21028,19 +26531,19 @@ perform_with_as_function_decl_check_ts[] returns [bool isdecl] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             if (LA(1) == JS_WITH) {
                 consume();  // "with"
 
                 if (LA(1) == LPAREN) {
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
 
                     // found "with():", indicating a TypeScript function declaration
                     if (LA(1) == COLON)
                         isdecl = true;
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -21060,12 +26563,12 @@ perform_with_statement_check_js[] returns [bool isstatement] {
         int start = mark();
         inputState->guessing++;
         
-        try {
+        try { attempt([&] {
             if (LA(1) == JS_WITH) {
                 consume(); // "with"
 
                 // "with" must be followed by (...) to be a statement
-                paren_pair();
+                paren_pair_impl(); if (failed) return;
 
                 // with statements can have a pseudoblock
                 // therefore, it is insufficient to check if there is a block
@@ -21083,7 +26586,7 @@ perform_with_statement_check_js[] returns [bool isstatement] {
                     isstatement = true;
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -22176,7 +27679,7 @@ perform_function_expression_check_js[] returns [bool isfunction] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional specifiers
             while (
                 LA(1) != TS_DECLARE
@@ -22204,11 +27707,11 @@ perform_function_expression_check_js[] returns [bool isfunction] {
                     }
                     // found a computed property
                     else if (LA(1) == LBRACKET) {
-                        bracket_pair();
+                        bracket_pair_impl(); if (failed) return;
                     }
                     // found a literal, which can be a name in this case
                     else if (literal_tokens_set.member((unsigned int) LA(1))) {
-                        literals();
+                        literals_impl(); if (failed) return;
                     }
                     else {
                         break;
@@ -22217,11 +27720,11 @@ perform_function_expression_check_js[] returns [bool isfunction] {
 
                 // consume optional generic argument list
                 if (LA(1) == TEMPOPS && generic_argument_list_check())
-                    angle_bracket_pair();
+                    { angle_bracket_pair_impl(); if (failed) return; }
 
                 // consume the function parameter list
                 if (LA(1) == LPAREN) {
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
 
                     // consume optional auto-generated TERMINATE
                     if (
@@ -22273,7 +27776,7 @@ perform_function_expression_check_js[] returns [bool isfunction] {
                     }
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -22582,7 +28085,7 @@ perform_keywordless_function_check_js[] returns [bool isfunction] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional decorator before checking
             while (LA(1) == TS_ATSIGN) {
                 consume();  // "@"
@@ -22650,12 +28153,12 @@ perform_keywordless_function_check_js[] returns [bool isfunction] {
                 }
                 // found a computed property
                 else if (LA(1) == LBRACKET) {
-                    bracket_pair();
+                    bracket_pair_impl(); if (failed) return;
                     found_name = true;
                 }
                 // found a literal, which can be a name in this case
                 else if (literal_tokens_set.member((unsigned int) LA(1))) {
-                    literals();
+                    literals_impl(); if (failed) return;
                     found_name = true;
                 }
                 else {
@@ -22696,7 +28199,7 @@ perform_keywordless_function_check_js[] returns [bool isfunction] {
 
             // match "("
             if (found_name && LA(1) == LPAREN) {
-                paren_pair();
+                paren_pair_impl(); if (failed) return;
 
                 // consume auto-inserted terminate, if applicable
                 if (
@@ -22753,7 +28256,7 @@ perform_keywordless_function_check_js[] returns [bool isfunction] {
                     }
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -24049,7 +29552,7 @@ perform_tagged_template_check_js[int& call_count] returns [bool istagged] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             while (LA(1) != antlr::Token::EOF_TYPE) {
                 // case 1: compound names
                 if (LA(1) == NAME || LA(1) == PERIOD) {
@@ -24057,24 +29560,24 @@ perform_tagged_template_check_js[int& call_count] returns [bool istagged] {
                 }
                 // case 2: generic argument list on a compound name
                 else if (LA(1) == TEMPOPS && generic_argument_list_check()) {
-                    angle_bracket_pair();
+                    angle_bracket_pair_impl(); if (failed) return;
                 }
                 // case 3: backtick literals
                 else if (LA(1) == BACKTICK_START) {
                     if (last_consumed_guessing_mode == NAME || last_consumed_guessing_mode == RPAREN)
                         istagged = true;
 
-                    backtick_literal_js();
+                    backtick_literal_js_impl(); if (failed) return;
                     ++call_count;
                 }
                 // case 4: call argument lists
                 else if (LA(1) == LPAREN) {
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
                     ++call_count;
                 }
                 // case 5: array indexing on names
                 else if (last_consumed_guessing_mode == NAME && LA(1) == LBRACKET) {
-                    bracket_pair();
+                    bracket_pair_impl(); if (failed) return;
                 }
                 // otherwise, break
                 else {
@@ -24084,7 +29587,7 @@ perform_tagged_template_check_js[int& call_count] returns [bool istagged] {
 
             if (!istagged)
                 call_count = 0;
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -24141,7 +29644,7 @@ perform_keyword_iife_check_js[] returns [bool isiife] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // keyword IIFE must start with "("
             if (LA(1) == LPAREN) {
                 consume();
@@ -24159,7 +29662,7 @@ perform_keyword_iife_check_js[] returns [bool isiife] {
                         consume();
 
                     // consume parameter list
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
 
                     // determine the type of block that "{" starts
                     if (
@@ -24210,12 +29713,12 @@ perform_keyword_iife_check_js[] returns [bool isiife] {
 
                         // consume optional TypeScript array after type block
                         if (LA(1) == LBRACKET)
-                            bracket_pair();
+                            { bracket_pair_impl(); if (failed) return; }
                     }
 
                     // consume block
                     if (LA(1) == LCURLY) {
-                        curly_pair();
+                        curly_pair_impl(); if (failed) return;
 
                         // looking for "})" after the function expression
                         if (LA(1) == RPAREN) {
@@ -24227,7 +29730,7 @@ perform_keyword_iife_check_js[] returns [bool isiife] {
                     }
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -24346,7 +29849,7 @@ perform_keyword_dc_iife_check_js[] returns [bool isiife] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // keyword IIFE must start with "("
             if (LA(1) == LPAREN) {
                 consume();
@@ -24364,7 +29867,7 @@ perform_keyword_dc_iife_check_js[] returns [bool isiife] {
                         consume();
 
                     // consume parameter list
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
 
                     // determine the type of block that "{" starts
                     if (
@@ -24415,13 +29918,13 @@ perform_keyword_dc_iife_check_js[] returns [bool isiife] {
 
                         // consume optional TypeScript array after type block
                         if (LA(1) == LBRACKET)
-                            bracket_pair();
+                            { bracket_pair_impl(); if (failed) return; }
                     }
 
                     // consume block
                     if (LA(1) == LCURLY) {
-                        curly_pair();
-                        paren_pair();
+                        curly_pair_impl(); if (failed) return;
+                        paren_pair_impl(); if (failed) return;
 
                         // looking for ")" after the function expression
                         if (LA(1) == RPAREN)
@@ -24429,7 +29932,7 @@ perform_keyword_dc_iife_check_js[] returns [bool isiife] {
                     }
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -24556,7 +30059,7 @@ perform_keywordless_iife_check_js[] returns [bool isiife] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // keywordless IIFE must start with "("
             if (LA(1) == LPAREN) {
                 consume();
@@ -24566,7 +30069,7 @@ perform_keywordless_iife_check_js[] returns [bool isiife] {
                     consume();
 
                 // consume parameter list
-                paren_pair();
+                paren_pair_impl(); if (failed) return;
 
                 // determine the type of block that "{" starts
                 if (
@@ -24653,7 +30156,7 @@ perform_keywordless_iife_check_js[] returns [bool isiife] {
                 }
 
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -24780,7 +30283,7 @@ perform_keywordless_dc_iife_check_js[] returns [bool isiife] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // keywordless IIFE must start with "("
             if (LA(1) == LPAREN) {
                 consume();
@@ -24790,7 +30293,7 @@ perform_keywordless_dc_iife_check_js[] returns [bool isiife] {
                     consume();
 
                 // consume parameter list
-                paren_pair();
+                paren_pair_impl(); if (failed) return;
 
                 // determine the type of block that "{" starts
                 if (
@@ -24849,8 +30352,8 @@ perform_keywordless_dc_iife_check_js[] returns [bool isiife] {
 
                     // consume block
                     if (LA(1) == LCURLY) {
-                        curly_pair();
-                        paren_pair();
+                        curly_pair_impl(); if (failed) return;
+                        paren_pair_impl(); if (failed) return;
 
                         // looking for ")" after the function expression
                         if (LA(1) == RPAREN)
@@ -24859,7 +30362,7 @@ perform_keywordless_dc_iife_check_js[] returns [bool isiife] {
                 }
 
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -24994,16 +30497,16 @@ perform_optional_call_chaining_check_js[] returns [bool iscall] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // do not mark a regular function call as an optional chained function call
             if (perform_call_check(type, isempty, call_count, -1) && type == CALL)
-                throw antlr::RecognitionException();
+                { failed = true; return; }
 
             int optional_call_chain_count = perform_chained_call_count_js();
 
             if (optional_call_chain_count > 0)
                 iscall = true;
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -25121,7 +30624,7 @@ perform_chained_call_count_js[] returns [int numcalls] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             while (LA(1) != antlr::Token::EOF_TYPE) {
                 // immediately exit if the bracket count is negative
                 if (bracket_count < 0) {
@@ -25136,11 +30639,11 @@ perform_chained_call_count_js[] returns [int numcalls] {
                     && LA(1) == LPAREN
                 ) {
                     ++numcalls;
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
                 }
                 // looking for "[]" as an index
                 else if (LA(1) == LBRACKET) {
-                    bracket_pair();
+                    bracket_pair_impl(); if (failed) return;
                 }
                 // looking for the start of a bracket (e.g., "(" and "{")
                 else if (LA(1) == LPAREN || LA(1) == LCURLY) {
@@ -25173,7 +30676,7 @@ perform_chained_call_count_js[] returns [int numcalls] {
             // only record call count if the call is an optional chained call
             if (!is_optional_call)
                 numcalls = 0;
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -25779,15 +31282,15 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional specifiers
             while (LA(1) != antlr::Token::EOF_TYPE) {
                 if (function_declaration_specifiers_ts_token_set.member((unsigned int) LA(1))) {
-                    function_declaration_specifiers_ts();
+                    function_declaration_specifiers_ts_impl(); if (failed) return;
                     found_specifier = true;
                 }
                 else if (declaration_specifiers_ts_token_set.member((unsigned int) LA(1))) {
-                    declaration_specifiers_ts();
+                    declaration_specifiers_ts_impl(); if (failed) return;
                     found_specifier = true;
                 }
                 else {
@@ -25805,15 +31308,15 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
 
             // consume a computed property or a NAME
             if (LA(1) == LBRACKET)
-                bracket_pair();
+                { bracket_pair_impl(); if (failed) return; }
             else if (LA(1) == NAME)
                 consume();
 
             // handle optional argument list since compound_name will not in guessing mode
             if (LA(1) == TEMPOPS && generic_argument_list_check())
-                angle_bracket_pair();
+                { angle_bracket_pair_impl(); if (failed) return; }
 
-            paren_pair();
+            paren_pair_impl(); if (failed) return;
 
             // consume optional modifiers
             while (
@@ -25827,7 +31330,7 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
                     )
                 )
             )
-                declaration_modifiers_ts();
+                { declaration_modifiers_ts_impl(); if (failed) return; }
 
             // found "NAME() :"
             if (LA(1) == COLON) {
@@ -25853,7 +31356,7 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
                     }
 
                     if (LA(1) == LPAREN)
-                        paren_pair();
+                        { paren_pair_impl(); if (failed) return; }
 
                     if (
                         tempops_count < 0
@@ -25927,7 +31430,7 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
             else if (found_specifier && LA(1) == TERMINATE && next_token() != LCURLY) {
                 isdecl = true;
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -26036,14 +31539,14 @@ perform_nameless_function_declaration_check_ts[] returns [bool isdecl] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional specifiers
             while (LA(1) != antlr::Token::EOF_TYPE) {
                 if (function_declaration_specifiers_ts_token_set.member((unsigned int) LA(1))) {
-                    function_declaration_specifiers_ts();
+                    function_declaration_specifiers_ts_impl(); if (failed) return;
                 }
                 else if (declaration_specifiers_ts_token_set.member((unsigned int) LA(1))) {
-                    declaration_specifiers_ts();
+                    declaration_specifiers_ts_impl(); if (failed) return;
                 }
                 else {
                     break;
@@ -26052,9 +31555,9 @@ perform_nameless_function_declaration_check_ts[] returns [bool isdecl] {
 
             // consume optional generic argument list
             if (LA(1) == TEMPOPS && generic_argument_list_check())
-                angle_bracket_pair();
+                { angle_bracket_pair_impl(); if (failed) return; }
 
-            paren_pair();
+            paren_pair_impl(); if (failed) return;
 
             // consume optional declaration modifiers
             while (
@@ -26068,7 +31571,7 @@ perform_nameless_function_declaration_check_ts[] returns [bool isdecl] {
                     )
                 )
             )
-                declaration_modifiers_ts();
+                { declaration_modifiers_ts_impl(); if (failed) return; }
 
             // found "() :"
             if (LA(1) == COLON) {
@@ -26116,7 +31619,7 @@ perform_nameless_function_declaration_check_ts[] returns [bool isdecl] {
                     consume();
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -26205,7 +31708,7 @@ perform_declaration_statement_check_ts[] returns [bool isdecl] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional decorator before checking
             while (LA(1) == TS_ATSIGN) {
                 consume();  // "@"
@@ -26294,7 +31797,7 @@ perform_declaration_statement_check_ts[] returns [bool isdecl] {
             }
             // or, consume a string-like literal
             else if (LA(1) == STRING_START || LA(1) == CHAR_START) {
-                literals();
+                literals_impl(); if (failed) return;
                 continue_guessing = true;
             }
 
@@ -26310,7 +31813,7 @@ perform_declaration_statement_check_ts[] returns [bool isdecl] {
                     )
                 )
             )
-                declaration_modifiers_ts();
+                { declaration_modifiers_ts_impl(); if (failed) return; }
 
             // found "NAME:" or "[NAME]:" or "NAME =" or "[NAME] =" or "NAME;" or "[NAME];"
             if (
@@ -26321,7 +31824,7 @@ perform_declaration_statement_check_ts[] returns [bool isdecl] {
                 )
             )
                 isdecl = true;
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -26951,7 +32454,7 @@ perform_lcurly_differentiator_check_js[] returns [bool isblock] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume any TERMINATE tokens that may appear before the first "{"
             while (LA(1) == TERMINATE)
                 consume();
@@ -26986,14 +32489,14 @@ perform_lcurly_differentiator_check_js[] returns [bool isblock] {
                 }
                 // case 3: the first token in the block or object is a square bracket
                 else if (LA(1) == LBRACKET) {
-                    bracket_pair();
+                    bracket_pair_impl(); if (failed) return;
 
                     // match computed properties (not arrays)
                     if (LA(1) == COLON)
                         isblock = false;
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -27011,7 +32514,8 @@ perform_in_mode_before_expression_check_js[srcMLState::MODE_TYPE m] returns [boo
         if (!inTransparentMode(m))
             return false;
 
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -27030,6 +32534,8 @@ perform_in_mode_before_expression_check_js[srcMLState::MODE_TYPE m] returns [boo
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 
@@ -27040,7 +32546,8 @@ perform_in_mode_before_expression_check_js[srcMLState::MODE_TYPE m] returns [boo
 */
 perform_in_class_block_check_js[] returns [bool inclass] {
         inclass = false;
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -27052,7 +32559,7 @@ perform_in_class_block_check_js[] returns [bool inclass] {
 
             // check if the prior mode was a class (or similar)
             if (
-                inMode(MODE_CLASS) 
+                inMode(MODE_CLASS)
                 || inMode(MODE_CLASS_EXPRESSION_JS)
                 || inMode(MODE_ENUM)
                 || inMode(MODE_INTERFACE_TS)
@@ -27065,6 +32572,8 @@ perform_in_class_block_check_js[] returns [bool inclass] {
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 /*
@@ -27078,7 +32587,8 @@ perform_statement_has_block_check_js[] returns [bool hasblock] {
 
         hasblock = false;
         last_consumed_guessing_mode = -1;
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -27096,6 +32606,8 @@ perform_statement_has_block_check_js[] returns [bool hasblock] {
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 /*
@@ -27109,7 +32621,8 @@ perform_lookahead_lcurly_differentiator_check_js[] returns [bool skipterminate] 
 
         skipterminate = false;
         last_consumed_guessing_mode = -1;
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -27127,6 +32640,8 @@ perform_lookahead_lcurly_differentiator_check_js[] returns [bool skipterminate] 
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 /*
@@ -27167,9 +32682,9 @@ perform_label_with_block_check_js[] returns [bool islabel] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume a name
-            compound_name();
+            compound_name_impl(); if (failed) return;
 
             if (LA(1) == COLON)
                 consume();
@@ -27177,7 +32692,7 @@ perform_label_with_block_check_js[] returns [bool islabel] {
             // found "NAME: {}", where "{}" is a block
             if (LA(1) == LCURLY && perform_lcurly_differentiator_check_js())
                 islabel = true;
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -27431,7 +32946,7 @@ perform_generic_function_call_check_ts[] returns [bool iscall] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional "await" before checking
             if (LA(1) == JS_AWAIT)
                 consume();
@@ -27444,7 +32959,7 @@ perform_generic_function_call_check_ts[] returns [bool iscall] {
                 if (LA(1) == TEMPOPS && generic_argument_list_check()) {
 
                     // try to consume generic arugment list
-                    angle_bracket_pair();
+                    angle_bracket_pair_impl(); if (failed) return;
 
                     // match parameter list
                     if (LA(1) == LPAREN) {
@@ -27474,7 +32989,7 @@ perform_generic_function_call_check_ts[] returns [bool iscall] {
                     }
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -27736,7 +33251,7 @@ perform_global_context_call_check_js[] returns [bool iscall] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // match the first set of parentheses
             if (LA(1) == LPAREN) {
                 while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -27758,7 +33273,7 @@ perform_global_context_call_check_js[] returns [bool iscall] {
 
             // match optional call chaining syntax (e.g., "?.")
             if (LA(1) == QMARK_PERIOD)
-                qmark_period();
+                { qmark_period_impl(); if (failed) return; }
 
             // match the second set of parentheses
             if (found_comma && LA(1) == LPAREN) {
@@ -27783,7 +33298,7 @@ perform_global_context_call_check_js[] returns [bool iscall] {
                         break;
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -27918,14 +33433,13 @@ perform_mode_before_mode_statement_check[srcMLState::MODE_TYPE m] returns [bool 
         inputState->guessing++;
 
         try {
-            const auto real_state = std::find_if(st.crbegin(), st.crend(), [](const auto& temp_state){
-                if (temp_state.inPrevMode(MODE_STATEMENT))
-                    return true;
-                return false;
-            });
-
-            if (real_state->inMode(m))
-                inmode = true;
+            // from the top, the first state whose previous state, the state below it, is a statement
+            for (size_t i = st.size() - 1; i > 0; --i) {
+                if (st[i - 1].inMode(MODE_STATEMENT)) {
+                    inmode = st[i].inMode(m);
+                    break;
+                }
+            }
         }
         catch (...) {}
 
@@ -27955,7 +33469,8 @@ perform_top_level_class_check_js[] returns [bool istop] {
 
         istop = false;
         last_consumed_guessing_mode = -1;
-        std::list<srcMLState> temp_st = st;
+        StateList temp_st = st;
+        std::vector<int> temp_elements = elements;
         int start = mark();
         inputState->guessing++;
 
@@ -27977,6 +33492,8 @@ perform_top_level_class_check_js[] returns [bool istop] {
         inputState->guessing--;
         rewind(start);
         st = temp_st;
+        syncTopModes();
+        elements = temp_elements;
 } :;
 
 /*
@@ -27993,7 +33510,7 @@ perform_declaration_in_class_check_js[] returns [bool isdecl] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // must be in a class, otherwise the check is pointless
             if (perform_top_level_class_check_js()) {
                 // case 1: first token is a name
@@ -28001,10 +33518,10 @@ perform_declaration_in_class_check_js[] returns [bool isdecl] {
                     consume();
                 // case 2: first token is a computed property
                 else if (LA(1) == LBRACKET)
-                    bracket_pair();
+                    { bracket_pair_impl(); if (failed) return; }
                 // otherwise, the parser should not be here
                 else
-                    throw antlr::RecognitionException();
+                    { failed = true; return; }
 
                 // consume optional "?" or "!" modifiers after the name
                 while (LA(1) == QMARK || (LA(1) == OPERATORS && LT(1)->getText() == "!"))
@@ -28013,7 +33530,7 @@ perform_declaration_in_class_check_js[] returns [bool isdecl] {
                 if (LA(1) == EQUAL)
                     isdecl = true;
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -28036,7 +33553,7 @@ perform_dynamic_module_import_check_ts[] returns [bool isimport] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional "await" before checking
             if (LA(1) == JS_AWAIT)
                 consume();
@@ -28047,7 +33564,7 @@ perform_dynamic_module_import_check_ts[] returns [bool isimport] {
 
                 // match parameter list
                 if (LA(1) == LPAREN) {
-                    paren_pair();
+                    paren_pair_impl(); if (failed) return;
 
                     // match generic argument list
                     if (LA(1) == TEMPOPS) {
@@ -28077,7 +33594,7 @@ perform_dynamic_module_import_check_ts[] returns [bool isimport] {
                     }
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -28160,10 +33677,10 @@ perform_pseudo_generic_argument_list_check_ts[] returns [bool islist] {
         int start = mark();
         inputState->guessing++;
 
-        try {
-            angle_bracket_pair();
+        try { attempt([&] {
+            angle_bracket_pair_impl(); if (failed) return;
             islist = true;
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -28182,7 +33699,7 @@ pseudo_generic_argument_list[] { CompleteElement element(this); int tempops_coun
             startElement(SGENERIC_ARGUMENT_LIST);
 
             // suppose each "<" was separate; handle a generic argument list as if this were true
-            std::string token_text = LT(1)->getText();
+            std::string_view token_text = LT(1)->getText();
             tempops_count = std::count(token_text.begin(), token_text.end(), '<');
         }
 
@@ -28217,15 +33734,15 @@ perform_named_array_with_index_check_ts[] returns [bool isarray] {
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             if (LA(1) == LBRACKET) {
-                bracket_pair();
+                bracket_pair_impl(); if (failed) return;
 
                 // found "[...]["
                 if (LA(1) == LBRACKET)
                     isarray = true;
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -28290,7 +33807,7 @@ perform_nameless_keywordless_generator_function_check_js[] returns [bool isfunct
         int start = mark();
         inputState->guessing++;
 
-        try {
+        try { attempt([&] {
             // consume optional specifiers before checking
             while (
                 LA(1) != TS_DECLARE
@@ -28306,10 +33823,10 @@ perform_nameless_keywordless_generator_function_check_js[] returns [bool isfunct
 
                 // handle optional TypeScript generic argument list
                 if (LA(1) == TEMPOPS && generic_argument_list_check())
-                    angle_bracket_pair();
+                    { angle_bracket_pair_impl(); if (failed) return; }
 
                 // handle required parameter list
-                paren_pair();
+                paren_pair_impl(); if (failed) return;
 
                 // handle optional TypeScript type
                 if (LA(1) == COLON) {
@@ -28349,11 +33866,11 @@ perform_nameless_keywordless_generator_function_check_js[] returns [bool isfunct
                 }
                 // handle required block
                 else {
-                    curly_pair();
+                    curly_pair_impl(); if (failed) return;
                     isfunction = true;
                 }
             }
-        }
+        }); }
         catch (...) {}
 
         inputState->guessing--;
@@ -28776,14 +34293,14 @@ cmake_condition_expression[] { ENTRY_DEBUG
         startNewMode(MODE_LOCAL);
         startElement(SSTRING);
 
-        std::string bracket_start = LT(1)->getText();
+        std::string_view bracket_start = LT(1)->getText();
         int equal_count = std::count(bracket_start.begin(), bracket_start.end(), '=');
 
         consume();
 
         while (LA(1) != antlr::Token::EOF_TYPE) {
             if (LA(1) == BRACKET_ARGUMENT_END) {
-                std::string bracket_end = LT(1)->getText();
+                std::string_view bracket_end = LT(1)->getText();
                 if (equal_count == std::count(bracket_end.begin(), bracket_end.end(), '=')) {
                     break;
                 }
@@ -29222,14 +34739,14 @@ cmake_expression[] { ENTRY_DEBUG
         startNewMode(MODE_LOCAL);
         startElement(SSTRING);
 
-        std::string bracket_start = LT(1)->getText();
+        std::string_view bracket_start = LT(1)->getText();
         int equal_count = std::count(bracket_start.begin(), bracket_start.end(), '=');
 
         consume();
 
         while (LA(1) != antlr::Token::EOF_TYPE) {
             if (LA(1) == BRACKET_ARGUMENT_END) {
-                std::string bracket_end = LT(1)->getText();
+                std::string_view bracket_end = LT(1)->getText();
                 if (equal_count == std::count(bracket_end.begin(), bracket_end.end(), '=')) {
                     break;
                 }
@@ -29354,7 +34871,7 @@ cmake_process_one_token_argument_text[] { ENTRY_DEBUG
 init_command_cmake[] { ENTRY_DEBUG 
 
     CMakeOptionsSet& data = CMakeOptionsSet::getInstance();
-    if (data.checkCommand(LT(1)->getText())) {
+    if (data.checkCommand(std::string(LT(1)->getText()))) {
         builtin_command_cmake();
     }
     else {
@@ -29394,7 +34911,7 @@ builtin_command_cmake[] { ENTRY_DEBUG
         if (LA(1) == LPAREN) consume();
 
         // identify which command-structure this is
-        std::string command_type = LT(1)->getText();
+        std::string command_type(LT(1)->getText());
 
         // get the vector of command structure
         std::vector<std::string> values = data.getCommandVector(command_name, command_type);
@@ -29408,7 +34925,7 @@ builtin_command_cmake[] { ENTRY_DEBUG
             if (value_position < values.size())
                 possible_options = split(values[value_position],':');
 
-            std::string current_token = LT(1)->getText();
+            std::string_view current_token = LT(1)->getText();
 
             // check if current token is an option or not
             bool isOption = false;
@@ -29445,7 +34962,7 @@ builtin_command_cmake[] { ENTRY_DEBUG
                 }
                 else {
                     while(LA(1) != antlr::Token::EOF_TYPE) {
-                        std::string next_value = LT(1)->getText();
+                        std::string_view next_value = LT(1)->getText();
 
                         if (next_value == ")")
                             break;
@@ -29480,7 +34997,7 @@ builtin_command_cmake[] { ENTRY_DEBUG
                 }
                 endDownToMode(MODE_OPTION_CMAKE);
                 endMode(MODE_OPTION_CMAKE);
-                std::string next_value = LT(1)->getText();
+                std::string_view next_value = LT(1)->getText();
                 bool done_with_option_set = true;
                 for (auto next_option : possible_options) {
                     if (split(next_option,'|')[0] == next_value) {
