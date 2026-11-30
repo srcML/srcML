@@ -23,6 +23,7 @@
 #include <exception>
 #include <cstdio>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 #include <BlockPool.hpp>
 
