@@ -356,8 +356,8 @@ int src_input_libarchive(ParseQueue& queue,
                 // when there are saved buffer contents
                 if (svBuffer) {
 
-                    // copy up until null
-                    const auto nullPositionIterator = std::find(svBuffer->begin(), svBuffer->end(), '\0');
+                    // copy up until null, which separates files only when the language is not recognized
+                    const auto nullPositionIterator = language.empty() ? std::find(svBuffer->begin(), svBuffer->end(), '\0') : svBuffer->end();
                     prequest->buffer.insert(prequest->buffer.end(), svBuffer->begin(), nullPositionIterator);
 
                     // adjust the save buffer
@@ -393,8 +393,8 @@ int src_input_libarchive(ParseQueue& queue,
 
                 while (status == ARCHIVE_OK && archive_read_data_block(arch.get(), (const void**) &buffer, &size, &offset) == ARCHIVE_OK) {
 
-                    // check for null
-                    auto nullPosition = std::find(buffer, buffer + size, '\0');
+                    // check for null, which separates files only when the language is not recognized
+                    auto nullPosition = language.empty() ? std::find(buffer, buffer + size, '\0') : buffer + size;
                     if (nullPosition != buffer + size) {
 
                         // now an archive
