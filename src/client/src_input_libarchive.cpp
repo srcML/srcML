@@ -309,8 +309,17 @@ int src_input_libarchive(ParseQueue& queue,
             if (const char* l = srcml_archive_check_extension(srcml_arch, input_file.extension.data()))
                 language = l;
 
-        std::optional<std::string_view> svBuffer = inBuffer;
+        std::optional<std::string_view> svBuffer;
+        if (!inBuffer.empty())
+            svBuffer = inBuffer;
         inBuffer.remove_prefix(inBuffer.size());
+
+        // an archive entry that is not source code is not read or parsed
+        if (language.empty() && !svBuffer && status == ARCHIVE_OK && archive_format(arch.get()) != ARCHIVE_FORMAT_RAW
+            && !option(SRCML_COMMAND_VERBOSE) && input_file.filename != "stdin://-"sv) {
+            ++count;
+            continue;
+        }
 
         while (true) {
 
@@ -342,7 +351,7 @@ int src_input_libarchive(ParseQueue& queue,
             }
 
             // fill up the parse request buffer
-            if (svBuffer || (!status && !prequest->status)) {
+            if (svBuffer || (!status && (!prequest->status || archive_format(arch.get()) == ARCHIVE_FORMAT_RAW))) {
 
                 // when there are saved buffer contents
                 if (svBuffer) {
@@ -406,8 +415,8 @@ int src_input_libarchive(ParseQueue& queue,
 
 schedule:
 
-            // create the unit if needed
-            if (!prequest->unit) {
+            // create the unit if needed, which a request that is not parsed only needs for a header in its buffer
+            if (!prequest->unit && (!prequest->status || !prequest->buffer.empty())) {
                 prequest->unit.reset(srcml_unit_create(prequest->srcml_arch));
                 if (!prequest->unit) {
                     prequest->status = SRCML_STATUS_ERROR;
