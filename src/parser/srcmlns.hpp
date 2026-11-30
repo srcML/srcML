@@ -27,11 +27,14 @@ enum {
   NS_STANDARD   = 1 << 4, // standard uri for srcML
 };
 
+// the uri, kept for as long as the program runs, so that a copy of a namespace does not copy its uri
+std::string_view internURI(std::string_view uri);
+
 struct Namespace {
     Namespace(std::string_view prefix, std::string_view uri, int flags)
-        : prefix(prefix), uri(uri), flags(flags) {}
+        : prefix(prefix), uri(internURI(uri)), flags(flags) {}
     std::string prefix;
-    std::string uri;
+    std::string_view uri;
     mutable int flags;
     std::string_view getPrefix() const { flags |= NS_USED; return prefix; }
 };
