@@ -9,6 +9,24 @@
 
 #include <srcmlns.hpp>
 #include <algorithm>
+#include <mutex>
+#include <unordered_set>
+
+std::string_view internURI(std::string_view uri) {
+
+    // the standard uris, which are almost all uris
+    for (auto standard : { SRCML_SRC_NS_URI, SRCML_CPP_NS_URI, SRCML_ERROR_NS_URI, SRCML_POSITION_NS_URI,
+                           SRCML_OPENMP_NS_URI, SRCML_TYPESCRIPT_NS_URI, SRCML_JSX_NS_URI }) {
+        if (uri == standard)
+            return standard;
+    }
+
+    // other uris are kept in a set, whose strings do not move
+    static std::mutex mutex;
+    static std::unordered_set<std::string> uris;
+    std::lock_guard<std::mutex> lock(mutex);
+    return *uris.emplace(uri).first;
+}
 
 void addNamespace(Namespaces& namespaces, std::string_view uri, std::string_view prefix, bool used) {
 
@@ -33,6 +51,9 @@ void addNamespace(Namespaces& namespaces, std::string_view uri, std::string_view
 // * Add an new uri's
 // * Or flags
 Namespaces& operator+=(Namespaces& namespaces, const Namespaces& otherns) {
+
+    // room for all the other namespaces, so the namespaces grow at most once
+    namespaces.reserve(namespaces.size() + otherns.size());
 
     for (const auto& ns : otherns) {
 
