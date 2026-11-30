@@ -316,7 +316,7 @@ int src_input_libarchive(ParseQueue& queue,
 
         // an archive entry that is not source code is not read or parsed
         if (language.empty() && !svBuffer && status == ARCHIVE_OK && archive_format(arch.get()) != ARCHIVE_FORMAT_RAW
-            && !option(SRCML_COMMAND_VERBOSE) && input_file.filename != "stdin://-"sv) {
+            && input_file.filename != "stdin://-"sv) {
             ++count;
             continue;
         }
