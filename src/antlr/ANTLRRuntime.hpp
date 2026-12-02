@@ -1616,23 +1616,54 @@ protected:
 
 class TokenStreamSelector : public TokenStream {
 protected:
-	typedef std::map<std::string, TokenStream*> inputStreamNames_coll;
-	inputStreamNames_coll inputStreamNames;
 	TokenStream* input;
-	typedef std::stack<TokenStream*> streamStack_coll;
-	streamStack_coll streamStack;
+
+	struct NamedStream {
+		std::string name;
+		TokenStream* stream = nullptr;
+	};
+	static constexpr size_t NAMED_INLINE = 4;
+	NamedStream namedInline[NAMED_INLINE];
+	size_t namedCount = 0;
+	std::vector<NamedStream> namedMore;
+
+	static constexpr size_t STACK_INLINE = 8;
+	TokenStream* stackInline[STACK_INLINE];
+	size_t stackCount = 0;
+	std::vector<TokenStream*> stackMore;
+
+	NamedStream* findStream(std::string_view sname) {
+		for (size_t i = 0; i < namedCount; ++i) {
+			if (namedInline[i].name == sname)
+				return &namedInline[i];
+		}
+		for (auto& named : namedMore) {
+			if (named.name == sname)
+				return &named;
+		}
+		return nullptr;
+	}
 
 public:
 	TokenStreamSelector() : input(0) {}
 	~TokenStreamSelector() {}
 
-	void addInputStream(TokenStream* stream, const std::string& key) { inputStreamNames[key] = stream; }
+	void addInputStream(TokenStream* stream, const std::string& key) {
+		if (NamedStream* named = findStream(key)) {
+			named->stream = stream;
+		} else if (namedCount < NAMED_INLINE) {
+			namedInline[namedCount].name = key;
+			namedInline[namedCount].stream = stream;
+			++namedCount;
+		} else {
+			namedMore.push_back({ key, stream });
+		}
+	}
 	TokenStream* getCurrentStream() const { return input; }
 	TokenStream* getStream(const std::string& sname) const {
-		inputStreamNames_coll::const_iterator i = inputStreamNames.find(sname);
-		if (i == inputStreamNames.end())
-			throw std::string("TokenStream ") + sname + " not found";
-		return (*i).second;
+		if (NamedStream* named = const_cast<TokenStreamSelector*>(this)->findStream(sname))
+			return named->stream;
+		throw std::string("TokenStream ") + sname + " not found";
 	}
 	RefToken nextToken() {
 		for (;;) {
@@ -1643,18 +1674,29 @@ public:
 		}
 	}
 	TokenStream* pop() {
-		TokenStream* stream = streamStack.top();
-		streamStack.pop();
+		TokenStream* stream;
+		if (!stackMore.empty()) {
+			stream = stackMore.back();
+			stackMore.pop_back();
+		} else {
+			stream = stackInline[--stackCount];
+		}
 		select(stream);
 		return stream;
 	}
 	void push(TokenStream* stream) {
-		streamStack.push(input);
+		pushStream(input);
 		select(stream);
 	}
 	void push(const std::string& sname) {
-		streamStack.push(input);
+		pushStream(input);
 		select(sname);
+	}
+	void pushStream(TokenStream* stream) {
+		if (stackCount < STACK_INLINE)
+			stackInline[stackCount++] = stream;
+		else
+			stackMore.push_back(stream);
 	}
 	void retry() { throw TokenStreamRetryException(); }
 	void select(TokenStream* stream) { input = stream; }
