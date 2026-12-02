@@ -84,6 +84,10 @@ namespace {
         if (buffer.size() < 4)
             return ""sv;
 
+        // without any NUL bytes, as in nearly all source code, the data is neither
+        if (!memchr(buffer.data(), '\0', buffer.size()))
+            return ""sv;
+
         // NUL bytes counted by their position within a group of four
         size_t nul[4] = { 0, 0, 0, 0 };
         for (size_t i = 0; i < buffer.size(); ++i)
