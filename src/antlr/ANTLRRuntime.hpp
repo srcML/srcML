@@ -774,7 +774,7 @@ public:
 	InputBuffer() : nMarkers(0), markerOffset(0) {}
 	virtual ~InputBuffer() {}
 
-	virtual void reset() {
+	void reset() {
 		nMarkers = 0;
 		markerOffset = 0;
 		queue.clear();
@@ -804,16 +804,16 @@ public:
 			fill(i);
 		return queue.elementAt(markerOffset + i - 1);
 	}
-	virtual unsigned int mark() {
+	unsigned int mark() {
 		nMarkers++;
 		return markerOffset;
 	}
-	virtual bool isMarked() const { return nMarkers != 0; }
-	virtual void rewind(unsigned int mark) {
+	bool isMarked() const { return nMarkers != 0; }
+	void rewind(unsigned int mark) {
 		markerOffset = mark;
 		nMarkers--;
 	}
-	virtual unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
+	unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
 
 protected:
 	unsigned int nMarkers;
@@ -1048,20 +1048,20 @@ public:
 			return c;
 		return toLower(c);
 	}
-	virtual void append(char c) {
+	void append(char c) {
 		if (saveConsumedInput)
 			text += c;
 	}
-	virtual void append(const std::string& s) {
+	void append(const std::string& s) {
 		if (saveConsumedInput)
 			text += s;
 	}
-	virtual void commit() { inputState->getInput().commit(); }
+	void commit() { inputState->getInput().commit(); }
 	virtual void recover(const RecognitionException&, const BitSet& tokenSet) {
 		consume();
 		consumeUntil(tokenSet);
 	}
-	virtual void consume() {
+	void consume() {
 		if (inputState->guessing == 0) {
 			// the raw character is appended, and is the same as LA(1) when case sensitive
 			int c = inputState->getInput().LA(1);
@@ -1090,21 +1090,21 @@ public:
 			consume();
 		}
 	}
-	virtual unsigned int mark() { return inputState->getInput().mark(); }
-	virtual void rewind(unsigned int pos) { inputState->getInput().rewind(pos); }
-	virtual void match(int c) {
+	unsigned int mark() { return inputState->getInput().mark(); }
+	void rewind(unsigned int pos) { inputState->getInput().rewind(pos); }
+	void match(int c) {
 		int la_1 = LA(1);
 		if (la_1 != c)
 			throw MismatchedCharException(la_1, c, false, this);
 		consume();
 	}
-	virtual void match(const BitSet& b) {
+	void match(const BitSet& b) {
 		int la_1 = LA(1);
 		if (!b.member(la_1))
 			throw MismatchedCharException(la_1, b, false, this);
 		consume();
 	}
-	virtual void match(const char* s) {
+	void match(const char* s) {
 		while (*s != '\0') {
 			int la_1 = LA(1), c = (*s++ & 0xFF);
 			if (la_1 != c)
@@ -1112,7 +1112,7 @@ public:
 			consume();
 		}
 	}
-	virtual void match(const std::string& s) {
+	void match(const std::string& s) {
 		size_t len = s.length();
 		for (size_t i = 0; i < len; i++) {
 			int la_1 = LA(1), c = (s[i] & 0xFF);
@@ -1121,13 +1121,13 @@ public:
 			consume();
 		}
 	}
-	virtual void matchNot(int c) {
+	void matchNot(int c) {
 		int la_1 = LA(1);
 		if (la_1 == c)
 			throw MismatchedCharException(la_1, c, true, this);
 		consume();
 	}
-	virtual void matchRange(int c1, int c2) {
+	void matchRange(int c1, int c2) {
 		int la_1 = LA(1);
 		if (la_1 < c1 || la_1 > c2)
 			throw MismatchedCharException(la_1, c1, c2, false, this);
@@ -1207,27 +1207,27 @@ public:
 	virtual bool getCaseSensitive() const { return caseSensitive; }
 	virtual void setCaseSensitive(bool t) { caseSensitive = t; }
 	virtual bool getCaseSensitiveLiterals() const = 0;
-	virtual int getLine() const { return inputState->line; }
-	virtual void setLine(int l) { inputState->line = l; }
-	virtual int getColumn() const { return inputState->column; }
-	virtual void setColumn(int c) { inputState->column = c; }
+	int getLine() const { return inputState->line; }
+	void setLine(int l) { inputState->line = l; }
+	int getColumn() const { return inputState->column; }
+	void setColumn(int c) { inputState->column = c; }
 	virtual const std::string& getFilename() const { return inputState->filename; }
 	virtual void setFilename(const std::string& f) { inputState->filename = f; }
 	virtual bool getCommitToPath() const { return commitToPath; }
 	virtual void setCommitToPath(bool commit) { commitToPath = commit; }
-	virtual std::string_view getText() const { return text; }
-	virtual void setText(const std::string& s) { text = s; }
-	virtual void resetText() {
+	std::string_view getText() const { return text; }
+	void setText(const std::string& s) { text = s; }
+	void resetText() {
 		text.clear();
 		inputState->tokenStartColumn = inputState->column;
 		inputState->tokenStartLine = inputState->line;
 	}
-	virtual RefToken getTokenObject() const { return _returnToken; }
-	virtual void newline() {
+	RefToken getTokenObject() const { return _returnToken; }
+	void newline() {
 		++inputState->line;
 		inputState->column = 1;
 	}
-	virtual void tab() {
+	void tab() {
 		int c = getColumn();
 		int nc = (((c - 1) / tabsize) + 1) * tabsize + 1;
 		setColumn(nc);
@@ -1385,7 +1385,7 @@ public:
 		nMarkers--;
 	}
 	void consume() { numToConsume++; la1token = nullptr; }
-	virtual unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
+	unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
 
 private:
 	void fill(unsigned int amount) {
