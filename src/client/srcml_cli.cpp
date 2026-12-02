@@ -242,7 +242,7 @@ srcml_request_t parseCLI11(int argc, char* argv[]) {
     else if (processorCount == 2)
         srcml_request.max_threads = 3;
     else
-        srcml_request.max_threads = processorCount + 2;
+        srcml_request.max_threads = processorCount;
 
     // use max threads in help message
     std::string jobsMsg = "Allow up to NUM threads for source parsing";
