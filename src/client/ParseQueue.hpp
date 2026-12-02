@@ -16,6 +16,8 @@
 #include <srcml_consume.hpp>
 #include <srcml_utilities.hpp>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 
 class ParseQueue {
 public:
@@ -34,7 +36,33 @@ public:
             return;
         }
 
-        pool.push(srcml_consume, pvalue, wqueue);
+        // limit how far input reads ahead of parsing to reduce memory usage
+        const size_t size = pvalue->buffer.size();
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            if (!hasRoom()) {
+                // wait until well below the limit to avoid waking per request
+                waiting = true;
+                space.wait(lock, [this] { return canResume(); });
+                waiting = false;
+            }
+            ++pending;
+            pendingBytes += size;
+        }
+
+        pool.push([this, size](int id, std::shared_ptr<ParseRequest> request, WriteQueue* queue) {
+            srcml_consume(id, request, queue);
+
+            bool wake = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                --pending;
+                pendingBytes -= size;
+                wake = waiting && canResume();
+            }
+            if (wake)
+                space.notify_one();
+        }, pvalue, wqueue);
     }
 
     inline void wait() {
@@ -43,6 +71,26 @@ public:
     }
 
 private:
+    // maximum number of parsing requests queued ahead of the parse threads
+    static constexpr int MAX_PENDING_COUNT = 4096;
+
+    // maximum total bytes of input buffers queued ahead of the parse threads
+    static constexpr size_t MAX_PENDING_BYTES = 64 * 1024 * 1024;
+
+    int pending = 0;
+    size_t pendingBytes = 0;
+    bool waiting = false;
+
+    bool hasRoom() const {
+        return pending < MAX_PENDING_COUNT && pendingBytes < MAX_PENDING_BYTES;
+    }
+
+    bool canResume() const {
+        return pending < MAX_PENDING_COUNT * 3 / 4 && pendingBytes < MAX_PENDING_BYTES * 3 / 4;
+    }
+    std::mutex mutex;
+    std::condition_variable space;
+
     ctpl::thread_pool pool;
     WriteQueue* wqueue = nullptr;
     std::atomic<int> counter = 0;
