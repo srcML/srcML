@@ -163,7 +163,7 @@ public:
             if (n == 0)
                 break;
 
-            if (inputState->guessing == 0) {
+            if (guessing == 0) {
                 if (saveConsumedInput)
                     text.append(chars, n);
                 inputState->column += static_cast<int>(n);

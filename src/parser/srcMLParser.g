@@ -174,7 +174,7 @@ private:
 };
 
 // Macros to introduce RuleTrace statements
-#define ENTRY_DEBUG RuleDepth rd(this); RuleTrace tr(inputState->guessing, LA(1), ruledepth, (LA(1) != EOL ? LT(1)->getText() : std::string("\\n")), __FUNCTION__, __LINE__);
+#define ENTRY_DEBUG RuleDepth rd(this); RuleTrace tr(guessing, LA(1), ruledepth, (LA(1) != EOL ? LT(1)->getText() : std::string("\\n")), __FUNCTION__, __LINE__);
 #define ENTRY_DEBUG_START ruledepth = 0;
 #else
 #define ENTRY_DEBUG
@@ -301,7 +301,7 @@ class CompleteElement {
 public:
     CompleteElement(srcMLParser* parent) : parent(parent) {
         // only run if not guessing
-        if (parent->inputState->guessing)
+        if (parent->guessing)
             return;
 
         start_size = parent->size();
@@ -309,7 +309,7 @@ public:
 
     ~CompleteElement() {
         // only run if not guessing
-        if (parent->inputState->guessing)
+        if (parent->guessing)
             return;
 
         // close all the modes opened in the current rule with their elements
@@ -330,7 +330,7 @@ class LightweightElement {
 public:
     LightweightElement(srcMLParser* parent) : parent(parent) {
         // only run if not guessing
-        if (parent->inputState->guessing)
+        if (parent->guessing)
             return;
 
         start_size = parent->elementCount();
@@ -338,7 +338,7 @@ public:
 
     ~LightweightElement() {
         // only run if not guessing
-        if (parent->inputState->guessing)
+        if (parent->guessing)
             return;
 
         // close all elements opened by the rule in this mode
@@ -359,7 +359,7 @@ public:
 
     ~SingleElement() {
         // only run if not guessing
-        if (parent->inputState->guessing)
+        if (parent->guessing)
             return;
 
         // end last opened element
@@ -1056,7 +1056,7 @@ public:
 
         bool function_pointer = false;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             function_pointer_name_grammar_impl();
@@ -1066,7 +1066,7 @@ public:
         } catch (...) {}
         failed = false;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return function_pointer;
@@ -1083,7 +1083,7 @@ public:
 
         int fla = 0;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             if (function_pointer)
@@ -1098,7 +1098,7 @@ public:
         failed = false;
         stop = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return fla;
@@ -1118,7 +1118,7 @@ public:
         bool lcurly = LA(1) == LCURLY;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             cxx_type_head_rest_impl(declaration == ENUM_DECL, packs);
@@ -1148,7 +1148,7 @@ public:
         } catch (...) {}
         failed = false;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         // the type of a declaration continues after its head
@@ -1267,7 +1267,7 @@ public:
 
         bool matched = false;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             cxx_statement_start_impl(inparam);
@@ -1276,7 +1276,7 @@ public:
         failed = false;
         cxx_statement_after_token = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return matched;
@@ -1530,7 +1530,7 @@ public:
 
         int fla = 0;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             int end = 0;
@@ -1541,7 +1541,7 @@ public:
         failed = false;
         stop = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return fla;
@@ -1561,7 +1561,7 @@ public:
         bool lcurly = LA(1) == LCURLY;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             java_type_head_rest_impl(is_enum);
@@ -1590,7 +1590,7 @@ public:
         } catch (...) {}
         failed = false;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         // the type of a declaration continues after its head
@@ -1613,7 +1613,7 @@ public:
         int first = LA(1);
         bool matched = false;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             java_statement_start_impl(inparam);
@@ -1626,7 +1626,7 @@ public:
                                    java_statement_attributes, first, java_statement_secondtoken, false, false,
                                    java_statement_sawcontextual, inparam);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return matched;
@@ -1824,7 +1824,7 @@ public:
 
         int fla = 0;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             int end = 0;
@@ -1835,7 +1835,7 @@ public:
         failed = false;
         stop = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return fla;
@@ -1854,7 +1854,7 @@ public:
         bool lcurly = LA(1) == LCURLY;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             csharp_type_head_rest_impl(declaration == ENUM_DECL);
@@ -1884,7 +1884,7 @@ public:
         } catch (...) {}
         failed = false;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         // the type of a declaration continues after its head
@@ -1907,7 +1907,7 @@ public:
         int first = LA(1);
         bool matched = false;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             csharp_statement_start_impl(inparam);
@@ -1920,7 +1920,7 @@ public:
                                      csharp_statement_attributes, first, csharp_statement_secondtoken, 0,
                                      csharp_statement_accessor, false, false, false, false, false, inparam);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return matched;
@@ -2264,14 +2264,14 @@ public:
     bool property_type_guess() {
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             property_type_start_impl();
         } catch (...) {}
         failed = false;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return true;
@@ -2582,7 +2582,7 @@ public:
 
         bool matched = true;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             kr_parameter_check_impl();
@@ -2595,7 +2595,7 @@ public:
         }
 
         rewind(start);
-        inputState->guessing--;
+        guessing--;
 
         return matched;
     }
@@ -3092,7 +3092,7 @@ public:
         // do not update last_consumed if the token is in the skip_tokens_set
         if (!skip_tokens_set.member((unsigned int) LA(1))) {
             // use a separate variable when in guessing mode for Python/JavaScript
-            if ((inLanguage(LANGUAGE_PYTHON) || inLanguage(LANGUAGE_JAVASCRIPT)) && inputState->guessing!=0)
+            if ((inLanguage(LANGUAGE_PYTHON) || inLanguage(LANGUAGE_JAVASCRIPT)) && guessing!=0)
                 last_consumed_guessing_mode = LA(1);
             else
                 last_consumed = LA(1);
@@ -5771,7 +5771,7 @@ declaration_simple_class_type[] { bool is_compound = false; ENTRY_DEBUG } :
 */
 declaration_simple_type[] { ENTRY_DEBUG } :
         // the name found by the syntactic predicate
-        { !inputState->guessing && LT(1).get() == declaration_simple_name_token }?
+        { !guessing && LT(1).get() == declaration_simple_name_token }?
         declaration_simple_end
         declaration_simple_name |
 
@@ -7720,14 +7720,14 @@ next_token[] returns [unsigned int token] {
             current_line = LT(1)->getLine();
 
             int place = mark();
-            inputState->guessing++;
+            guessing++;
 
             // consume current token
             consume();
 
             token = LA(1);
 
-            inputState->guessing--;
+            guessing--;
             rewind(place);
 
             nxt_token = token;
@@ -7741,7 +7741,7 @@ next_token[] returns [unsigned int token] {
 */
 next_token_two[] returns [int token] {
         int place = mark();
-        inputState->guessing++;
+        guessing++;
 
         // consume current token
         consume();
@@ -7749,7 +7749,7 @@ next_token_two[] returns [int token] {
 
         token = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(place);
 } :;
 
@@ -7760,14 +7760,14 @@ next_token_two[] returns [int token] {
 */
 next_token_text[] returns [std::string token_text] {
         int place = mark();
-        inputState->guessing++;
+        guessing++;
 
         // consume curren token
         consume();
 
         token_text = LT(1)->getText();
 
-        inputState->guessing--;
+        guessing--;
         rewind(place);
 } :;
 
@@ -7789,14 +7789,14 @@ next_token_check[int token1, int token2] returns [bool result] {
 */
 look_past[int skiptoken] returns [int token] {
         unsigned int place = mark();
-        inputState->guessing++;
+        guessing++;
 
         while (LA(1) == skiptoken)
             consume();
 
         token = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(place);
 } :;
 
@@ -7807,14 +7807,14 @@ look_past[int skiptoken] returns [int token] {
 */
 look_past_two[int skiptoken1, int skiptoken2] returns [int token] {
         int place = mark();
-        inputState->guessing++;
+        guessing++;
 
         while (LA(1) == skiptoken1 || LA(1) == skiptoken2)
             consume();
 
         token = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(place);
 } :;
 
@@ -7825,7 +7825,7 @@ look_past_two[int skiptoken1, int skiptoken2] returns [int token] {
 */
 look_past_rule[void (srcMLParser::*rule)()] returns [int token] {
         int place = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             (this->*rule)();
@@ -7835,7 +7835,7 @@ look_past_rule[void (srcMLParser::*rule)()] returns [int token] {
             token = -1;
         }
 
-        inputState->guessing--;
+        guessing--;
         rewind(place);
 } :;
 
@@ -7849,7 +7849,7 @@ look_back_two_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             srcMLState::MODE_TYPE current_mode = getMode();
@@ -7870,7 +7870,7 @@ look_back_two_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -7887,7 +7887,7 @@ look_back_three_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             srcMLState::MODE_TYPE current_mode = getMode();
@@ -7914,7 +7914,7 @@ look_back_three_modes[srcMLState::MODE_TYPE m] returns [bool inmode] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -8214,14 +8214,14 @@ function_declarator_list[int& fla, bool inparam] {
         if (fla == COMMA && !inparam && (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX))) {
 
             int start = mark();
-            ++inputState->guessing;
+            ++guessing;
 
             try { attempt([&] {
                 function_declarator_list_check_impl(); if (failed) return;
                 fla = TERMINATE;
             }); } catch (...) {}
 
-            --inputState->guessing;
+            --guessing;
             rewind(start);
         }
 } :;
@@ -8318,7 +8318,7 @@ function_type[int type_count] { bool is_compound = false; ENTRY_DEBUG } :
 
         (options { greedy = true; } :
             {
-                inputState->guessing
+                guessing
                 && (
                     LA(1) == TYPENAME
                     || LA(1) == CONST
@@ -8906,7 +8906,7 @@ objective_c_method_type[] { CompleteElement element(this); ENTRY_DEBUG } :
 
         (options { greedy = true; } :
             {
-                inputState->guessing
+                guessing
                 && (
                     LA(1) == TYPENAME
                     || LA(1) == CONST
@@ -9158,7 +9158,7 @@ perform_call_check[CALL_TYPE& type, bool& isempty, int& call_count, int secondto
         const bool save_isdestructor = isdestructor;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
         int save_first = LA(1);
 
         int postnametoken = 0;
@@ -9206,7 +9206,7 @@ perform_call_check[CALL_TYPE& type, bool& isempty, int& call_count, int secondto
         if (type == CALL && postnametoken == 1)
             type = NOCALL;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         last_consumed = save_last_consumed;
@@ -9393,7 +9393,7 @@ perform_ternary_check[] returns [bool is_ternary] {
         const bool save_isdestructor = isdestructor;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             ternary_check_impl();
@@ -9419,7 +9419,7 @@ perform_ternary_check[] returns [bool is_ternary] {
         if (!is_qmark && (LA(1) == TERMINATE || LA(1) == LCURLY) && !inLanguage(LANGUAGE_JAVASCRIPT))
             skip_ternary = true;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         last_consumed = save_last_consumed;
@@ -9647,7 +9647,7 @@ control_group[] { ENTRY_DEBUG } :
 */
 is_control_terminate[] returns [bool is_terminate = false] {
         int state = mark();
-        ++inputState->guessing;
+        ++guessing;
 
         int parencount = 0;
         int bracecount = 0;
@@ -9675,7 +9675,7 @@ is_control_terminate[] returns [bool is_terminate = false] {
             consume();
         }
 
-        --inputState->guessing;
+        --guessing;
         rewind(state);
 } :;
 
@@ -10663,7 +10663,7 @@ emit_statement_check[] returns [bool is_emit_stmt] {
         is_emit_stmt = false;
 
         int state = mark();
-        ++inputState->guessing;
+        ++guessing;
 
         consume();
 
@@ -10674,7 +10674,7 @@ emit_statement_check[] returns [bool is_emit_stmt] {
         if (perform_call_check(type, isempty, call_count, -1) && type == CALL)
             is_emit_stmt = true;
 
-        --inputState->guessing;
+        --guessing;
         rewind(state);
 } :;
 
@@ -12634,7 +12634,7 @@ pattern_check[STMT_TYPE& type, int& token, int& type_count, int& after_token, bo
 
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         bool sawtemplate;
         bool sawcontextual;
@@ -12798,7 +12798,7 @@ pattern_check[STMT_TYPE& type, int& token, int& type_count, int& after_token, bo
 
         after_token = LA(1);
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         if (
@@ -13746,12 +13746,12 @@ type_identifier_count[int& type_count] { ++type_count; ENTRY_DEBUG } :
 */
 type_identifier_count_check returns [int type_count] {
         int start = mark();
-        ++inputState->guessing;
+        ++guessing;
 
         type_count = type_identifier_count_check_core();
 
         rewind(start);
-        --inputState->guessing;
+        --guessing;
 } :;
 
 /*
@@ -13935,7 +13935,7 @@ non_lead_type_identifier[] { bool iscomplex = false; ENTRY_DEBUG } :
   type_specifier_call
 */
 type_specifier_call[] { ENTRY_DEBUG } :
-        { inputState->guessing }?
+        { guessing }?
         (decltype_call_full) |
 
         decltype_call
@@ -13981,7 +13981,7 @@ decltype_call_full[] { ENTRY_DEBUG } :
 atomic[] { ENTRY_DEBUG } :
         { next_token() == LPAREN }?
         (
-            { inputState->guessing }?
+            { guessing }?
             atomic_call_full |
 
             atomic_call
@@ -14517,7 +14517,7 @@ inner_attribute_c[] { CompleteElement element(this); ENTRY_DEBUG
 
     // in guessing mode, just eat the contents until we get to the
     // RPAREN that is not part of the expression
-    if (inputState->guessing) {
+    if (guessing) {
         int parencount = 0;
 
         while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -14736,11 +14736,11 @@ complete_default_parameter[] {
                 expression
                 set_int[count_paren, count_paren + 1] |
 
-                { LA(1) == RPAREN && inputState->guessing }?
+                { LA(1) == RPAREN && guessing }?
                 rparen
                 set_int[count_paren, count_paren - 1] |
 
-                { LA(1) == RPAREN && !inputState->guessing }?
+                { LA(1) == RPAREN && !guessing }?
                 expression
                 set_int[count_paren, count_paren - 1] |
 
@@ -14761,7 +14761,7 @@ complete_default_parameter[] {
   Matches a complete Objective-C call (no stream).
 */
 complete_objective_c_call[] { CompleteElement element(this); int bracket_count = 0; ENTRY_DEBUG } :
-        { inputState->guessing }?
+        { guessing }?
         bracket_pair |
 
         {
@@ -14895,7 +14895,7 @@ linq_expression_complete[] { CompleteElement element(this); int count_paren = 0;
 */
 try_linq_expression_complete_inner[int& count_paren] returns [bool success = false] {
         int start = mark();
-        ++inputState->guessing;
+        ++guessing;
 
         try { attempt([&] {
             linq_expression_complete_inner_impl(count_paren); if (failed) return;
@@ -14905,7 +14905,7 @@ try_linq_expression_complete_inner[int& count_paren] returns [bool success = fal
         }
 
         rewind(start);
-        --inputState->guessing;
+        --guessing;
 } :;
 
 /*
@@ -14926,11 +14926,11 @@ linq_expression_complete_inner[int& count_paren, bool update = false] {
         expression_setup_linq
         ({ update }? set_int[count_paren, count_paren + 1])? |
 
-        { LA(1) == RPAREN && inputState->guessing }?
+        { LA(1) == RPAREN && guessing }?
         rparen
         ({ update }? set_int[count_paren, count_paren - 1])? |
 
-        { LA(1) == RPAREN && !inputState->guessing }?
+        { LA(1) == RPAREN && !guessing }?
         expression_setup_linq
         ({ update }? set_int[count_paren, count_paren - 1])? |
 
@@ -15233,7 +15233,7 @@ function_pointer_name_check[] returns [bool is_fp_name = false] {
                 || inLanguage(LANGUAGE_CXX)
             )
         ) {
-            ++inputState->guessing;
+            ++guessing;
             int start = mark();
 
             try {
@@ -15254,7 +15254,7 @@ function_pointer_name_check[] returns [bool is_fp_name = false] {
             } catch (...) {}
 
             rewind(start);
-            --inputState->guessing;
+            --guessing;
         }
 
         ENTRY_DEBUG
@@ -15952,7 +15952,7 @@ alignas_specifier[] { CompleteElement element(this); ENTRY_DEBUG } :
         ALIGNAS
 
         (
-            { inputState->guessing }?
+            { guessing }?
             paren_pair |
 
             complete_argument_list
@@ -16450,7 +16450,7 @@ expression_part_no_ternary[CALL_TYPE type = NOCALL, int call_count = 1] {
         // special case: encountered a "}" when expected a ")" in JavaScript
         if (
             inLanguage(LANGUAGE_JAVASCRIPT)
-            && inputState->guessing == 0
+            && guessing == 0
             && LA(1) == RCURLY
             && bracket_types_js.back().find("LP") != std::string::npos  /* "LPAREN" */
         ) {
@@ -16464,7 +16464,7 @@ expression_part_no_ternary[CALL_TYPE type = NOCALL, int call_count = 1] {
         // special case: encountered a ")" when expected a "}" in JavaScript
         else if (
             inLanguage(LANGUAGE_JAVASCRIPT)
-            && inputState->guessing == 0
+            && guessing == 0
             && LA(1) == RPAREN
             && bracket_types_js.back().find("LC") != std::string::npos  /* "LCURLY" */
         ) {
@@ -17212,7 +17212,7 @@ eat_optional_macro_call[] {
         // find out if we have a macro call
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // check for the name
@@ -17226,7 +17226,7 @@ eat_optional_macro_call[] {
             failed = false;
         } catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         // when successfull, eat the macro
@@ -17556,7 +17556,7 @@ macro_call_contents[] {
             if (LA(1) == RPAREN)
                 --parencount;
 
-            if (inputState->guessing == 0 && start) {
+            if (guessing == 0 && start) {
                 // argument with nested expression
                 startNewMode(MODE_ARGUMENT);
 
@@ -17567,7 +17567,7 @@ macro_call_contents[] {
             }
 
             if (
-                inputState->guessing == 0
+                guessing == 0
                 && LA(1) == COMMA
                 && parencount == 0
             ) {
@@ -17862,7 +17862,7 @@ lambda_anonymous[] { ENTRY_DEBUG } :
         lambda_csharp
 
         // completely parse a function until it is done
-        (options { greedy = true; } : { inputState->guessing }? curly_pair)*
+        (options { greedy = true; } : { guessing }? curly_pair)*
 ;
 
 /*
@@ -17898,7 +17898,7 @@ delegate_anonymous[] { ENTRY_DEBUG } :
         (options { greedy = true; } : parameter_list)*
 
         // completely parse a function until it is done
-        (options { greedy = true; } : { inputState->guessing }? curly_pair)*
+        (options { greedy = true; } : { guessing }? curly_pair)*
 ;
 
 /*
@@ -17961,7 +17961,7 @@ generic_selection[] { CompleteElement element(this); ENTRY_DEBUG } :
         }
 
         (
-            { inputState->guessing }?
+            { guessing }?
             GENERIC_SELECTION
             paren_pair |
 
@@ -18409,7 +18409,7 @@ is_class_type_identifier[] returns [bool is_class_type = false] {
         ENTRY_DEBUG
 
         if (
-            inputState->guessing
+            guessing
             || inTransparentMode(MODE_TEMPLATE_PARAMETER_LIST)
             || inTransparentMode(MODE_ASSOCIATION_TYPE)
         )
@@ -19279,7 +19279,7 @@ expression_part[CALL_TYPE type = NOCALL, int call_count = 1] {
         // special case: encountered a "}" when expected a ")" in JavaScript
         if (
             inLanguage(LANGUAGE_JAVASCRIPT)
-            && inputState->guessing == 0
+            && guessing == 0
             && LA(1) == RCURLY
             && bracket_types_js.back().find("LP") != std::string::npos  /* "LPAREN" */
         ) {
@@ -19293,7 +19293,7 @@ expression_part[CALL_TYPE type = NOCALL, int call_count = 1] {
         // special case: encountered a ")" when expected a "}" in JavaScript
         else if (
             inLanguage(LANGUAGE_JAVASCRIPT)
-            && inputState->guessing == 0
+            && guessing == 0
             && LA(1) == RPAREN
             && bracket_types_js.back().find("LC") != std::string::npos  /* "LCURLY" */
         ) {
@@ -19318,7 +19318,7 @@ expression_part[CALL_TYPE type = NOCALL, int call_count = 1] {
         // special case: "satisfies {" begins a type block in TypeScript
         {
             inLanguage(LANGUAGE_JAVASCRIPT)
-            && inputState->guessing == 0
+            && guessing == 0
             && LA(1) == TS_SATISFIES
             && next_token() == LCURLY
         }?
@@ -20773,7 +20773,7 @@ annotation_argument[] { ENTRY_DEBUG } :
 
         // suppress warning of ()*
         (options { greedy = true; } :
-            { inputState->guessing }?
+            { guessing }?
             RCURLY |
 
             { !(LA(1) == RPAREN) }?
@@ -21456,7 +21456,7 @@ generic_argument_list_check[] returns [bool is_generic_argument_list] {
 
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         int parencount = 0;
         int bracecount = 0;
@@ -21545,7 +21545,7 @@ generic_argument_list_check[] returns [bool is_generic_argument_list] {
                 is_generic_argument_list = false;
         }
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -22737,7 +22737,7 @@ eol_post[int directive_token, bool markblockzero] {
                 ++cpp_ifcount;
 
                 // create new context for "#if" (and possible "#else")
-                if (!isoption(parser_options, SRCML_PARSER_OPTION_CPP_TEXT_ELSE) && !inputState->guessing)
+                if (!isoption(parser_options, SRCML_PARSER_OPTION_CPP_TEXT_ELSE) && !guessing)
                     cppmode.push(cppmodeitem(size()));
 
                 break;
@@ -22755,7 +22755,7 @@ eol_post[int directive_token, bool markblockzero] {
                     cpp_ifcount = 1;
                 }
 
-                if (isoption(parser_options, SRCML_PARSER_OPTION_CPP_TEXT_ELSE) && !inputState->guessing) {
+                if (isoption(parser_options, SRCML_PARSER_OPTION_CPP_TEXT_ELSE) && !guessing) {
                     // create an empty cppmode for "#if" if one does not exist
                     if (cppmode.empty())
                         cppmode.push(cppmodeitem(size()));
@@ -22783,7 +22783,7 @@ eol_post[int directive_token, bool markblockzero] {
 
                 if (
                     isoption(parser_options, SRCML_PARSER_OPTION_CPP_TEXT_ELSE)
-                    && !inputState->guessing
+                    && !guessing
                     && !cppmode.empty()
                 ) {
                     // add new context for "#endif" in current "#if"
@@ -22818,7 +22818,7 @@ eol_post[int directive_token, bool markblockzero] {
             )
             || (
                 isoption(parser_options, SRCML_PARSER_OPTION_CPP_TEXT_ELSE)
-                && inputState->guessing
+                && guessing
                 && cpp_skipelse
             )
             || (
@@ -22892,7 +22892,7 @@ cpp_condition[bool& markblockzero] { CompleteElement element(this); ENTRY_DEBUG 
   Handles an expression in C++.
 */
 cpp_expression[CALL_TYPE type = NOCALL] { ENTRY_DEBUG } :
-        { !inputState->guessing }?
+        { !guessing }?
         (expression_process expression_part_plus_linq[type]) |
 
         cpp_garbage
@@ -23648,7 +23648,7 @@ perform_from_import_check[] returns [bool isimport] {
         isimport = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -23663,7 +23663,7 @@ perform_from_import_check[] returns [bool isimport] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -24258,7 +24258,7 @@ perform_post_specifier_check_py[] returns [int keyword] {
         keyword = -1;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -24277,7 +24277,7 @@ perform_post_specifier_check_py[] returns [int keyword] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -24312,7 +24312,7 @@ perform_post_attribute_check_py[] returns [int keyword] {
         keyword = -1;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -24330,7 +24330,7 @@ perform_post_attribute_check_py[] returns [int keyword] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -24740,7 +24740,7 @@ perform_dictionary_check_py[] returns [int is_dictionary] {
         int num_brackets = 0;  // counts all "()", "{}", and "[]"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -24780,7 +24780,7 @@ perform_dictionary_check_py[] returns [int is_dictionary] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -24879,7 +24879,7 @@ perform_tuple_check_py[] returns [bool is_tuple] {
         int num_brackets = 0;  // counts all "()", "{}", and "[]"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // found an empty tuple, "()"
@@ -24928,7 +24928,7 @@ perform_tuple_check_py[] returns [bool is_tuple] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -25004,7 +25004,7 @@ perform_tuple_check_no_paren_py[] returns [bool is_tuple] {
         int num_brackets = 0;  // counts all "()", "{}", and "[]"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -25036,7 +25036,7 @@ perform_tuple_check_no_paren_py[] returns [bool is_tuple] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -25369,7 +25369,7 @@ perform_python_2_except_check returns [bool is_python_2] {
         int num_brackets = 0;  // counts all "()", "{}", and "[]"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         // is there a comma at the top-level?
         try {
@@ -25418,7 +25418,7 @@ perform_python_2_except_check returns [bool is_python_2] {
             catch (...) {}
         }
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -25433,7 +25433,7 @@ perform_member_access_function_call_check_py returns [bool is_call] {
         is_call = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -25463,7 +25463,7 @@ perform_member_access_function_call_check_py returns [bool is_call] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -25479,7 +25479,7 @@ perform_subscriptable_function_call_check_py returns [bool is_call] {
         int num_square_brackets = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -25515,7 +25515,7 @@ perform_subscriptable_function_call_check_py returns [bool is_call] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -25784,7 +25784,7 @@ perform_accessor_is_name_check_js[] returns [bool isaccessor] {
         isaccessor = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             if (LA(1) == JS_GET || LA(1) == JS_SET) {
@@ -25812,7 +25812,7 @@ perform_accessor_is_name_check_js[] returns [bool isaccessor] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -25858,7 +25858,7 @@ perform_post_specifier_check_js[] returns [std::array<int, 3> keywords] {
         keywords[2] = -1;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -25892,7 +25892,7 @@ perform_post_specifier_check_js[] returns [std::array<int, 3> keywords] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -26088,7 +26088,7 @@ declaration_js[bool is_comma_decl = false, int post_specifier_token = -1] { int 
                 (
                     JS_ARROW
                     (options { greedy = true; } :
-                        { inputState->guessing == 0 }?
+                        { guessing == 0 }?
                         expression_block_js |
 
                         curly_pair
@@ -26529,7 +26529,7 @@ perform_with_as_function_decl_check_ts[] returns [bool isdecl] {
         isdecl = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             if (LA(1) == JS_WITH) {
@@ -26546,7 +26546,7 @@ perform_with_as_function_decl_check_ts[] returns [bool isdecl] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -26561,7 +26561,7 @@ perform_with_statement_check_js[] returns [bool isstatement] {
         isstatement = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
         
         try { attempt([&] {
             if (LA(1) == JS_WITH) {
@@ -26589,7 +26589,7 @@ perform_with_statement_check_js[] returns [bool isstatement] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -27562,7 +27562,7 @@ perform_decl_with_colon_check_js[] returns [bool hascolon] {
         int ternary_bracket_count = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -27607,7 +27607,7 @@ perform_decl_with_colon_check_js[] returns [bool hascolon] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -27677,7 +27677,7 @@ perform_function_expression_check_js[] returns [bool isfunction] {
         int bracket_count = 0;  // for TypeScript types
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional specifiers
@@ -27779,7 +27779,7 @@ perform_function_expression_check_js[] returns [bool isfunction] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -27860,7 +27860,7 @@ function_expression_js[bool markup] { ENTRY_DEBUG } :
 
         // start the block, if it exists
         (options { greedy = true; } :
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -27885,7 +27885,7 @@ perform_function_keyword_check_js[] returns [int token] {
         int bracket_count = 0;  // "[]", "{}", and "()"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -27920,7 +27920,7 @@ perform_function_keyword_check_js[] returns [int token] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -28062,7 +28062,7 @@ keywordless_function_expression_js[bool markup] { ENTRY_DEBUG } :
 
         // start the block, if it exists
         (options { greedy = true; } :
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -28083,7 +28083,7 @@ perform_keywordless_function_check_js[] returns [bool isfunction] {
         bool found_name = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional decorator before checking
@@ -28259,7 +28259,7 @@ perform_keywordless_function_check_js[] returns [bool isfunction] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -28275,7 +28275,7 @@ perform_generator_function_check_js[] returns [bool isgenerator] {
         bool in_decorator = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -28308,7 +28308,7 @@ perform_generator_function_check_js[] returns [bool isgenerator] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -28370,11 +28370,11 @@ lambda_js[bool is_list = false] {
 
         (
             // end the parameter list lambda after the block
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             // special logic for blocks in guessing mode
-            { LA(1) == LCURLY && inputState->guessing != 0 }?
+            { LA(1) == LCURLY && guessing != 0 }?
             curly_pair |
 
             // anything else continues the lambda
@@ -28470,7 +28470,7 @@ perform_lone_parameter_lambda_check_js[] returns [bool islambda] {
         islambda = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional "async" before checking
@@ -28486,7 +28486,7 @@ perform_lone_parameter_lambda_check_js[] returns [bool islambda] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -28503,7 +28503,7 @@ perform_parameter_list_lambda_check_js[] returns [bool islambda] {
         int paren_count = 0;  // for parameter list
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional "async" before checking
@@ -28560,7 +28560,7 @@ perform_parameter_list_lambda_check_js[] returns [bool islambda] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29096,7 +29096,7 @@ perform_computed_property_check_js[] returns [bool iscomputed] {
         int square_bracket_count = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional "async" before checking
@@ -29124,7 +29124,7 @@ perform_computed_property_check_js[] returns [bool iscomputed] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29144,7 +29144,7 @@ perform_generator_function_computed_property_check_js[] returns [bool iscomputed
         bool found_type = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional "async" before checking
@@ -29247,7 +29247,7 @@ perform_generator_function_computed_property_check_js[] returns [bool iscomputed
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29283,7 +29283,7 @@ computed_property_as_function_js[] { CompleteElement element(this); ENTRY_DEBUG 
 
         // start the block, if it exists
         (options { greedy = true; } :
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -29306,7 +29306,7 @@ perform_computed_property_as_function_check_js[] returns [bool iscomputed] {
         bool found_type = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional "async" or "static" before checking
@@ -29405,7 +29405,7 @@ perform_computed_property_as_function_check_js[] returns [bool iscomputed] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29444,7 +29444,7 @@ class_expression_js[] { ENTRY_DEBUG } :
 
         // start the block, if it exists
         (options { greedy = true; } :
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -29550,7 +29550,7 @@ perform_tagged_template_check_js[int& call_count] returns [bool istagged] {
 
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -29590,7 +29590,7 @@ perform_tagged_template_check_js[int& call_count] returns [bool istagged] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29642,7 +29642,7 @@ perform_keyword_iife_check_js[] returns [bool isiife] {
         size_t lcurly_type = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // keyword IIFE must start with "("
@@ -29733,7 +29733,7 @@ perform_keyword_iife_check_js[] returns [bool isiife] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29771,7 +29771,7 @@ keyword_iife_js[] { size_t lparen_types_size = 0; ENTRY_DEBUG } :
         ({ LA(1) == COLON }? colon_type_ts)?
 
         (
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -29847,7 +29847,7 @@ perform_keyword_dc_iife_check_js[] returns [bool isiife] {
         size_t lcurly_type = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // keyword IIFE must start with "("
@@ -29935,7 +29935,7 @@ perform_keyword_dc_iife_check_js[] returns [bool isiife] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -29973,7 +29973,7 @@ keyword_dc_iife_js[] { size_t lparen_types_size = 0; ENTRY_DEBUG } :
         ({ LA(1) == COLON }? colon_type_ts)?
 
         (
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -30057,7 +30057,7 @@ perform_keywordless_iife_check_js[] returns [bool isiife] {
         size_t lcurly_type = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // keywordless IIFE must start with "("
@@ -30159,7 +30159,7 @@ perform_keywordless_iife_check_js[] returns [bool isiife] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -30205,7 +30205,7 @@ keywordless_iife_js[] { size_t lparen_types_size = 0; ENTRY_DEBUG } :
         }
 
         (
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -30281,7 +30281,7 @@ perform_keywordless_dc_iife_check_js[] returns [bool isiife] {
         size_t lcurly_type = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // keywordless IIFE must start with "("
@@ -30365,7 +30365,7 @@ perform_keywordless_dc_iife_check_js[] returns [bool isiife] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -30411,7 +30411,7 @@ keywordless_dc_iife_js[] { size_t lparen_types_size = 0; ENTRY_DEBUG } :
         }
 
         (
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -30495,7 +30495,7 @@ perform_optional_call_chaining_check_js[] returns [bool iscall] {
 
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // do not mark a regular function call as an optional chained function call
@@ -30509,7 +30509,7 @@ perform_optional_call_chaining_check_js[] returns [bool iscall] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -30622,7 +30622,7 @@ perform_chained_call_count_js[] returns [int numcalls] {
         int bracket_count = 0;  // "()" and "{}"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -30679,7 +30679,7 @@ perform_chained_call_count_js[] returns [int numcalls] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         ENTRY_DEBUG
@@ -30808,7 +30808,7 @@ template_argument_js[] { CompleteElement element(this); ENTRY_DEBUG } :
             }
 
             (
-                { LA(1) == LCURLY && inputState->guessing == 0 }?
+                { LA(1) == LCURLY && guessing == 0 }?
                 expression_block_js |
 
                 curly_pair
@@ -31280,7 +31280,7 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
         bool found_colon_assert = false;
         bool found_specifier = false;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional specifiers
@@ -31433,7 +31433,7 @@ perform_function_declaration_check_ts[] returns [bool isdecl] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -31537,7 +31537,7 @@ perform_nameless_function_declaration_check_ts[] returns [bool isdecl] {
         isdecl = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional specifiers
@@ -31622,7 +31622,7 @@ perform_nameless_function_declaration_check_ts[] returns [bool isdecl] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -31706,7 +31706,7 @@ perform_declaration_statement_check_ts[] returns [bool isdecl] {
         bool continue_guessing = false;
         bool found_specifier = false;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional decorator before checking
@@ -31827,7 +31827,7 @@ perform_declaration_statement_check_ts[] returns [bool isdecl] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32055,7 +32055,7 @@ perform_constraint_check_ts[] returns [bool isconstraint] {
         last_consumed_guessing_mode = -1;
         int bracket_count = 0;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             if (LA(1) == LBRACKET) {
@@ -32088,7 +32088,7 @@ perform_constraint_check_ts[] returns [bool isconstraint] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32150,7 +32150,7 @@ perform_post_attribute_check_ts[] returns [std::array<int, 2> keywords] {
         int bracket_count = 0;  // "[]", "{}", and "()"
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             while (LA(1) != antlr::Token::EOF_TYPE) {
@@ -32188,7 +32188,7 @@ perform_post_attribute_check_ts[] returns [std::array<int, 2> keywords] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32304,7 +32304,7 @@ perform_decorator_function_expression_check_ts[] returns [bool isfunction] {
         int bracket_count = 0;  // for TypeScript types
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional decorator before checking
@@ -32361,7 +32361,7 @@ perform_decorator_function_expression_check_ts[] returns [bool isfunction] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32378,7 +32378,7 @@ perform_post_decorator_check_ts[] returns [std::array<int, 2> keywords] {
         int bracket_count = 0;  // for TypeScript types
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional decorator before checking
@@ -32436,7 +32436,7 @@ perform_post_decorator_check_ts[] returns [std::array<int, 2> keywords] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32452,7 +32452,7 @@ perform_lcurly_differentiator_check_js[] returns [bool isblock] {
         last_consumed_guessing_mode = -1;
         int token_before_lcurly = last_consumed;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume any TERMINATE tokens that may appear before the first "{"
@@ -32499,7 +32499,7 @@ perform_lcurly_differentiator_check_js[] returns [bool isblock] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32517,7 +32517,7 @@ perform_in_mode_before_expression_check_js[srcMLState::MODE_TYPE m] returns [boo
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // end down to the most recent MODE_EXPRESSION | MODE_EXPECT
@@ -32531,7 +32531,7 @@ perform_in_mode_before_expression_check_js[srcMLState::MODE_TYPE m] returns [boo
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -32549,7 +32549,7 @@ perform_in_class_block_check_js[] returns [bool inclass] {
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // end down to first block
@@ -32569,7 +32569,7 @@ perform_in_class_block_check_js[] returns [bool inclass] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -32590,7 +32590,7 @@ perform_statement_has_block_check_js[] returns [bool hasblock] {
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // end the current statement down to its original mode
@@ -32603,7 +32603,7 @@ perform_statement_has_block_check_js[] returns [bool hasblock] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -32624,7 +32624,7 @@ perform_lookahead_lcurly_differentiator_check_js[] returns [bool skipterminate] 
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // end the current statement down to its original mode
@@ -32637,7 +32637,7 @@ perform_lookahead_lcurly_differentiator_check_js[] returns [bool skipterminate] 
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -32680,7 +32680,7 @@ perform_label_with_block_check_js[] returns [bool islabel] {
         islabel = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume a name
@@ -32695,7 +32695,7 @@ perform_label_with_block_check_js[] returns [bool islabel] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32710,7 +32710,7 @@ perform_consecutive_label_check_js[] returns [bool islabel] {
         islabel = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume a name and a ":"
@@ -32729,7 +32729,7 @@ perform_consecutive_label_check_js[] returns [bool islabel] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32747,7 +32747,7 @@ perform_generic_lambda_check_ts[] returns [bool islambda] {
         int paren_count = 0;  // for parameter list
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // consume optional "async" before checking
@@ -32816,7 +32816,7 @@ perform_generic_lambda_check_ts[] returns [bool islambda] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -32866,11 +32866,11 @@ generic_lambda_ts[] {
 
         (
             // end the parameter list lambda after the block
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             // special logic for blocks in guessing mode
-            { LA(1) == LCURLY && inputState->guessing != 0 }?
+            { LA(1) == LCURLY && guessing != 0 }?
             curly_pair |
 
             // if the generic lambda started with a ":", what follows the arrow is a type
@@ -32944,7 +32944,7 @@ perform_generic_function_call_check_ts[] returns [bool iscall] {
         int paren_count = 0;  // for parameter list
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional "await" before checking
@@ -32992,7 +32992,7 @@ perform_generic_function_call_check_ts[] returns [bool iscall] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33068,7 +33068,7 @@ perform_colon_differentiator_check_ts[] returns [bool isternary] {
         int paren_count = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             if (LA(1) == QMARK) {
@@ -33103,7 +33103,7 @@ perform_colon_differentiator_check_ts[] returns [bool isternary] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33119,7 +33119,7 @@ perform_colon_lcurly_differentiator_check_js[] returns [size_t curlytype] {
         int curly_count = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             if (
@@ -33231,7 +33231,7 @@ perform_colon_lcurly_differentiator_check_js[] returns [size_t curlytype] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33249,7 +33249,7 @@ perform_global_context_call_check_js[] returns [bool iscall] {
         bool found_comma = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // match the first set of parentheses
@@ -33301,7 +33301,7 @@ perform_global_context_call_check_js[] returns [bool iscall] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33430,7 +33430,7 @@ perform_mode_before_mode_statement_check[srcMLState::MODE_TYPE m] returns [bool 
             return false;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // from the top, the first state whose previous state, the state below it, is a statement
@@ -33443,7 +33443,7 @@ perform_mode_before_mode_statement_check[srcMLState::MODE_TYPE m] returns [bool 
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33472,7 +33472,7 @@ perform_top_level_class_check_js[] returns [bool istop] {
         StateList temp_st = st;
         std::vector<int> temp_elements = elements;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try {
             // end the current block down to its associated statement
@@ -33489,7 +33489,7 @@ perform_top_level_class_check_js[] returns [bool istop] {
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
         st = temp_st;
         syncTopModes();
@@ -33508,7 +33508,7 @@ perform_declaration_in_class_check_js[] returns [bool isdecl] {
         isdecl = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // must be in a class, otherwise the check is pointless
@@ -33533,7 +33533,7 @@ perform_declaration_in_class_check_js[] returns [bool isdecl] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33551,7 +33551,7 @@ perform_dynamic_module_import_check_ts[] returns [bool isimport] {
         int paren_count = 0;  // for parameter list
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional "await" before checking
@@ -33597,7 +33597,7 @@ perform_dynamic_module_import_check_ts[] returns [bool isimport] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33675,7 +33675,7 @@ perform_pseudo_generic_argument_list_check_ts[] returns [bool islist] {
         islist = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             angle_bracket_pair_impl(); if (failed) return;
@@ -33683,7 +33683,7 @@ perform_pseudo_generic_argument_list_check_ts[] returns [bool islist] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33732,7 +33732,7 @@ perform_named_array_with_index_check_ts[] returns [bool isarray] {
         isarray = false;
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             if (LA(1) == LBRACKET) {
@@ -33745,7 +33745,7 @@ perform_named_array_with_index_check_ts[] returns [bool isarray] {
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33805,7 +33805,7 @@ perform_nameless_keywordless_generator_function_check_js[] returns [bool isfunct
         int bracket_count = 0;  // for TypeScript types
         last_consumed_guessing_mode = -1;
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         try { attempt([&] {
             // consume optional specifiers before checking
@@ -33873,7 +33873,7 @@ perform_nameless_keywordless_generator_function_check_js[] returns [bool isfunct
         }); }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 } :;
 
@@ -33915,7 +33915,7 @@ nameless_keywordless_generator_function_expression_js[] { ENTRY_DEBUG } :
 
         // start the block, if it exists
         (options { greedy = true; } :
-            { LA(1) == LCURLY && inputState->guessing == 0 }?
+            { LA(1) == LCURLY && guessing == 0 }?
             expression_block_js |
 
             curly_pair
@@ -34185,7 +34185,7 @@ cmake_condition_expression[] { ENTRY_DEBUG
         int starting_token = LA(1);
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         // Need to look ahead and count how many tokens appear without a delimiter
         try {
@@ -34211,7 +34211,7 @@ cmake_condition_expression[] { ENTRY_DEBUG
         }
         catch (...) {}
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         // if this is a marked string of some kind, ignore
@@ -34485,7 +34485,7 @@ cmake_foreach[] { ENTRY_DEBUG
     if (LA(1) != RPAREN) {
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         // Need to look ahead and count how many tokens appear without a delimiter
         bool is_special_range = false;
@@ -34500,7 +34500,7 @@ cmake_foreach[] { ENTRY_DEBUG
         }
         catch(...) {}
       
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         if (is_special_range) {
@@ -34654,7 +34654,7 @@ cmake_expression[] { ENTRY_DEBUG
     int starting_token = LA(1);
 
     int start = mark();
-    inputState->guessing++;
+    guessing++;
 
     // Need to look ahead and count how many tokens appear without a delimiter
     try {
@@ -34689,7 +34689,7 @@ cmake_expression[] { ENTRY_DEBUG
     }
     catch (...) {}
 
-    inputState->guessing--;
+    guessing--;
     rewind(start);
 
     // if this is a marked string of some kind, ignore

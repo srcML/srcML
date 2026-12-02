@@ -29,7 +29,7 @@ public:
 
         // nextToken() is not called while the lexer is guessing, but the fast path always keeps the text and column,
         // which consume() does not do while guessing
-        if ((getLanguage() == LANGUAGE_C || getLanguage() == LANGUAGE_CXX) && inputState->guessing == 0) {
+        if ((getLanguage() == LANGUAGE_C || getLanguage() == LANGUAGE_CXX) && guessing == 0) {
 
             const int c = LA(1);
             if (c >= 0 && c <= 0xFF && charClass()[c] == NAME_START)
