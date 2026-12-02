@@ -1062,7 +1062,7 @@ public:
 		consumeUntil(tokenSet);
 	}
 	void consume() {
-		if (inputState->guessing == 0) {
+		if (guessing == 0) {
 			// the raw character is appended, and is the same as LA(1) when case sensitive
 			int c = inputState->getInput().LA(1);
 			if (saveConsumedInput)
@@ -1145,7 +1145,7 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0) {
+		if (guessing > 0) {
 			failed = true;
 			return false;
 		}
@@ -1157,7 +1157,7 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0) {
+		if (guessing > 0) {
 			failed = true;
 			return false;
 		}
@@ -1176,7 +1176,7 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0) {
+		if (guessing > 0) {
 			failed = true;
 			return false;
 		}
@@ -1188,7 +1188,7 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0) {
+		if (guessing > 0) {
 			failed = true;
 			return false;
 		}
@@ -1196,13 +1196,14 @@ public:
 	}
 	void failNoViable();
 	void failSemantic(const char* predicate) {
-		if (inputState->guessing > 0) {
+		if (guessing > 0) {
 			failed = true;
 			return;
 		}
 		throw SemanticException(predicate);
 	}
 	bool failed = false;
+	int guessing = 0;
 
 	virtual bool getCaseSensitive() const { return caseSensitive; }
 	virtual void setCaseSensitive(bool t) { caseSensitive = t; }
@@ -1336,7 +1337,7 @@ protected:
 };
 
 inline void CharScanner::failNoViable() {
-	if (inputState->guessing > 0) {
+	if (guessing > 0) {
 		failed = true;
 		return;
 	}
@@ -1490,6 +1491,7 @@ public:
 	 * Outside of guessing, failures throw as usual.
 	 */
 	bool failed = false;
+	int guessing = 0;
 
 	/// flag failures outside of guessing too, for rules that handle them with the failed flag
 	bool failSoftly = false;
@@ -1499,7 +1501,7 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0 || failSoftly) {
+		if (guessing > 0 || failSoftly) {
 			failed = true;
 			return false;
 		}
@@ -1510,7 +1512,7 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0 || failSoftly) {
+		if (guessing > 0 || failSoftly) {
 			failed = true;
 			return false;
 		}
@@ -1521,21 +1523,21 @@ public:
 			consume();
 			return true;
 		}
-		if (inputState->guessing > 0 || failSoftly) {
+		if (guessing > 0 || failSoftly) {
 			failed = true;
 			return false;
 		}
 		throw MismatchedTokenException(getTokenNames(), getNumTokens(), LT(1), b, false, getFilename());
 	}
 	void failNoViable() {
-		if (inputState->guessing > 0 || failSoftly) {
+		if (guessing > 0 || failSoftly) {
 			failed = true;
 			return;
 		}
 		throw NoViableAltException(LT(1), getFilename());
 	}
 	void failSemantic(const char* predicate) {
-		if (inputState->guessing > 0 || failSoftly) {
+		if (guessing > 0 || failSoftly) {
 			failed = true;
 			return;
 		}
@@ -1543,7 +1545,7 @@ public:
 	}
 	/// fail the current guess, or throw when not guessing
 	void fail() {
-		if (inputState->guessing > 0 || failSoftly) {
+		if (guessing > 0 || failSoftly) {
 			failed = true;
 			return;
 		}

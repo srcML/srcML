@@ -528,7 +528,7 @@ void CppCodeGenerator::gen(ActionElement* action) {
         genSemPred(action->actionText, action->line);
     } else {
         if (grammar->hasSyntacticPredicate) {
-            println("if ( inputState->guessing==0 ) {");
+            println("if ( guessing==0 ) {");
             tabs++;
         }
 
@@ -736,7 +736,7 @@ void CppCodeGenerator::gen(RuleRefElement* rr) {
                              ((grammar->buildAST && rr->getLabel()) || (genAST && rr->getAutoGenType() == AUTO_GEN_NONE));
 
         if (doNoGuessTest) {
-            println("if (inputState->guessing==0) {");
+            println("if (guessing==0) {");
             tabs++;
         }
 
@@ -1666,7 +1666,7 @@ void CppCodeGenerator::genElementAST(AlternativeElement* el) {
             println(labeledElementASTType + " " + astName + "_in = " + labeledElementASTInit + ";");
 
         if (doNoGuessTest) {
-            println("if ( inputState->guessing == 0 ) {");
+            println("if ( guessing == 0 ) {");
             tabs++;
         }
 
@@ -1732,7 +1732,7 @@ void CppCodeGenerator::genErrorCatchForElement(AlternativeElement* el) {
 void CppCodeGenerator::genFlaggedErrorHandler(ExceptionSpec* ex) {
     // the first handler, which catches any recognition exception
     auto handler = ex->handlers.front();
-    println("if (failed && inputState->guessing == 0) {");
+    println("if (failed && guessing == 0) {");
     tabs++;
     println("failed = false;");
     ActionTransInfo tInfo;
@@ -1748,7 +1748,7 @@ void CppCodeGenerator::genErrorHandler(ExceptionSpec* ex) {
         println("catch (" + handler->exceptionTypeAndName->text + ") {");
         tabs++;
         if (grammar->hasSyntacticPredicate) {
-            println("if (inputState->guessing==0) {");
+            println("if (guessing==0) {");
             tabs++;
         }
 
@@ -2619,7 +2619,7 @@ void CppCodeGenerator::genRule(RuleSymbol* s, bool, int, const std::string& pref
         println("catch (" + exceptionThrown + "& ex) {");
         tabs++;
         if (grammar->hasSyntacticPredicate) {
-            println("if( inputState->guessing == 0 ) {");
+            println("if( guessing == 0 ) {");
             tabs++;
         }
         println("reportError(ex);");
@@ -2922,7 +2922,7 @@ void CppCodeGenerator::genSynPred(SynPredBlock* blk, const std::string& lookahea
         println("int _m" + id + " = mark();");
 
     println("synPredMatched" + id + " = true;");
-    println("inputState->guessing++;");
+    println("guessing++;");
 
     syntacticPredLevel++;
     println("try {");
@@ -2954,7 +2954,7 @@ void CppCodeGenerator::genSynPred(SynPredBlock* blk, const std::string& lookahea
     else
         println("rewind(_m" + id + ");");
 
-    println("inputState->guessing--;");
+    println("guessing--;");
 
     syntacticPredLevel--;
     tabs--;

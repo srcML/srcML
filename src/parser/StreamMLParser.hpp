@@ -875,7 +875,7 @@ private:
     inline void pushToken(const antlr::RefToken& rtoken) {
 
         // don't push any tokens during guessing stage
-        if (srcMLParser::inputState->guessing)
+        if (srcMLParser::guessing)
             return;
 
         // push the new token into the token buffer
@@ -891,7 +891,7 @@ private:
     void pushTokenFlush(const antlr::RefToken& rtoken) {
 
         // don't push any tokens during guessing stage
-        if (srcMLParser::inputState->guessing)
+        if (srcMLParser::guessing)
             return;
 
         // if it isn't an end token flush whitespace tokens
@@ -932,7 +932,7 @@ private:
     inline void pushSkipToken(const antlr::RefToken& rtoken) {
 
         // don't push any tokens during guessing stage
-        if (srcMLParser::inputState->guessing)
+        if (srcMLParser::guessing)
             return;
 
         // push the new token into the token buffer
