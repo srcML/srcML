@@ -49,7 +49,10 @@ int src_input_filesystem(ParseQueue& queue,
 
     // start at the root of the tree
     auto darchive = archive_read_disk_new();
-#if ARCHIVE_VERSION_NUMBER >= 3002003
+#if defined(ARCHIVE_READDISK_NO_SPARSE)
+    // skip opening each file to detect sparse regions, as the file contents are read later
+    archive_read_disk_set_behavior(darchive, ARCHIVE_READDISK_NO_ACL | ARCHIVE_READDISK_NO_XATTR | ARCHIVE_READDISK_NO_FFLAGS | ARCHIVE_READDISK_NO_SPARSE);
+#elif ARCHIVE_VERSION_NUMBER >= 3002003
     archive_read_disk_set_behavior(darchive, ARCHIVE_READDISK_NO_ACL | ARCHIVE_READDISK_NO_XATTR | ARCHIVE_READDISK_NO_FFLAGS);
 #elif ARCHIVE_VERSION_NUMBER >= 3002000
     archive_read_disk_set_behavior(darchive, ARCHIVE_READDISK_NO_XATTR);
