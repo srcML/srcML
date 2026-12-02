@@ -17,6 +17,7 @@
 #include <srcml_options.hpp>
 #include <srcml_cli.hpp>
 #include <string>
+#include <optional>
 #include <SRCMLStatus.hpp>
 #include <Timer.hpp>
 
@@ -85,7 +86,9 @@ void srcml_consume(int /* thread_pool_id */, std::shared_ptr<ParseRequest> prequ
 
     // parse the buffer/file, timing as we go
     write_queue->log.start(prequest->position, prequest->filename ? *prequest->filename : "");
-    Timer parsetime;
+    std::optional<Timer> parsetime;
+    if (option(SRCML_COMMAND_VERBOSE) && option(SRCML_DEBUG_MODE))
+        parsetime.emplace();
 
     if (prequest->disk_filename) {
         prequest->status = srcml_unit_parse_filename(prequest->unit.get(), prequest->disk_filename->data());
@@ -110,7 +113,8 @@ void srcml_consume(int /* thread_pool_id */, std::shared_ptr<ParseRequest> prequ
         return;
     }
 
-    prequest->runtime = parsetime.cpu_time_elapsed();
+    if (parsetime)
+        prequest->runtime = parsetime->cpu_time_elapsed();
 
     // perform any transformations and add them to the request
     srcml_unit_apply_transforms(prequest->srcml_arch, prequest->unit.get(), &(prequest->results));
