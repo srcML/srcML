@@ -500,29 +500,31 @@ public:
 
 class BitSet {
 private:
-	std::vector<bool> storage;
+	static constexpr unsigned int WORDS = 22;
+	static constexpr unsigned int CAPACITY = WORDS * 64;
+
+	std::uint64_t storage[WORDS] = {};
 
 public:
-	BitSet(unsigned int nbits = 64) : storage(nbits, false) {}
-	BitSet(const unsigned long* bits_, unsigned int nlongs) : storage(nlongs * 32) {
-		for (unsigned int i = 0; i < nlongs * 32; i++)
-			storage[i] = (bits_[i >> 5] & (1UL << (i & 31))) ? true : false;
+	constexpr BitSet(unsigned int /* nbits */ = 64) {}
+	constexpr BitSet(const unsigned long* bits_, unsigned int nlongs) {
+		for (unsigned int i = 0; i < nlongs && i < WORDS * 2; i++)
+			storage[i >> 1] |= std::uint64_t(bits_[i] & 0xFFFFFFFFUL) << (32 * (i & 1));
 	}
-
 	void add(unsigned int el) {
-		if (el >= storage.size())
-			storage.resize(el + 1, false);
-		storage[el] = true;
+		if (el >= CAPACITY)
+			return;
+		storage[el >> 6] |= std::uint64_t(1) << (el & 63);
 	}
 	bool member(unsigned int el) const {
-		if (el >= storage.size())
+		if (el >= CAPACITY)
 			return false;
-		return storage[el];
+		return (storage[el >> 6] >> (el & 63)) & 1;
 	}
 	std::vector<unsigned int> toArray() const {
 		std::vector<unsigned int> elems;
-		for (unsigned int i = 0; i < storage.size(); i++)
-			if (storage[i])
+		for (unsigned int i = 0; i < CAPACITY; i++)
+			if (member(i))
 				elems.push_back(i);
 		return elems;
 	}
