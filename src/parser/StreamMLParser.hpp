@@ -35,6 +35,8 @@
  */
 class StreamMLParser : public srcMLParser, public TokenStream {
 
+    friend class TokenParser;
+
     // Follow example of ANTLR generated parsers
 public:
 
@@ -70,7 +72,7 @@ public:
      *
      * Starts an element id (xml tag).
     */
-    void startElement(int id) final {
+    void startElement(int id) {
 
         srcMLParser::push(id);
         pushSTokenFlush(id);
@@ -83,7 +85,7 @@ public:
      * Starts an element id (xml tag).  Do not output after skip tokens
      * (usually whitespace).
      */
-    void startNoSkipElement(int id) final {
+    void startNoSkipElement(int id) {
 
         srcMLParser::push(id);
         pushSToken(id);
@@ -95,7 +97,7 @@ public:
      *
      * End an element id (xml tag).
      */
-    void endElement(int id) final {
+    void endElement(int id) {
 
         if((srcMLParser::getMode() & srcMLParser::MODE_ISSUE_EMPTY_AT_POP).any())
             pushSToken(id);
@@ -130,7 +132,7 @@ public:
      *
      * Issue an empty element id (xml tag).
      */
-    void emptyElement(int id) final {
+    void emptyElement(int id) {
 
         // push a empty element token
         auto gentoken = antlr::RefToken(antlr::Token::create(tokenPool, id, EMPTYTOKEN));
@@ -144,7 +146,7 @@ public:
      *
      * Starts an element id that is output when mode ends.
      */
-    void addElement(int id) final {
+    void addElement(int id) {
 
         srcMLParser::push(id);
     }
@@ -794,7 +796,7 @@ private:
      *
      * Flush any skipped tokens to the output token stream.
      */
-    inline void flushSkip() final {
+    inline void flushSkip() {
         flushSkip(output());
     }
 
@@ -805,7 +807,7 @@ private:
      *
      * @returns the number of skipped elements
      */
-    inline int SkipBufferSize() final {
+    inline int SkipBufferSize() {
         return (int)skiptb.size();
     }
 
@@ -1000,7 +1002,7 @@ private:
      *
      * @returns the current token (last added).
      */
-    inline antlr::RefToken* CurrentToken() final {
+    inline antlr::RefToken* CurrentToken() {
 
         return &(output().back());
     }
@@ -1011,29 +1013,29 @@ private:
     antlr::RefToken pausetoken = nullptr;
 
     /** abstract method for pausing the output of tokens */
-    void pauseStream() final {
+    void pauseStream() {
         pausetoken = *CurrentToken();
         paused = true;
     }
 
     /** abstract method for resuming the output of tokens */
-    void resumeStream() final {
+    void resumeStream() {
         pausetoken = nullptr;
         paused = false;
     }
 
     /** abstract method for indicating if the stream is paused */
-    virtual bool isPaused() final {
+    bool isPaused() {
         return paused;
     }
 
     /** abstract method for indicating if skipped tokens, e.g., a preprocessor line, are being parsed */
-    bool inSkippedTokens() const final {
+    bool inSkippedTokens() const {
         return inskip;
     }
 
     /** abstract method for replacing start of stream with a NOP */
-    void nopStreamStart() final {
+    void nopStreamStart() {
 
         if (!paused)
             return;
@@ -1091,5 +1093,20 @@ private:
     /** open comments */
     std::stack<int> open_comments;
 };
+
+inline void TokenParser::startElement(int id) { static_cast<StreamMLParser*>(this)->startElement(id); }
+inline void TokenParser::startNoSkipElement(int id) { static_cast<StreamMLParser*>(this)->startNoSkipElement(id); }
+inline void TokenParser::endElement(int id) { static_cast<StreamMLParser*>(this)->endElement(id); }
+inline void TokenParser::emptyElement(int id) { static_cast<StreamMLParser*>(this)->emptyElement(id); }
+inline void TokenParser::addElement(int id) { static_cast<StreamMLParser*>(this)->addElement(id); }
+inline void TokenParser::completeSkip() { static_cast<StreamMLParser*>(this)->completeSkip(); }
+inline void TokenParser::flushSkip() { static_cast<StreamMLParser*>(this)->flushSkip(); }
+inline int TokenParser::SkipBufferSize() { return static_cast<StreamMLParser*>(this)->SkipBufferSize(); }
+inline antlr::RefToken* TokenParser::CurrentToken() { return static_cast<StreamMLParser*>(this)->CurrentToken(); }
+inline void TokenParser::pauseStream() { static_cast<StreamMLParser*>(this)->pauseStream(); }
+inline void TokenParser::resumeStream() { static_cast<StreamMLParser*>(this)->resumeStream(); }
+inline bool TokenParser::isPaused() { return static_cast<StreamMLParser*>(this)->isPaused(); }
+inline bool TokenParser::inSkippedTokens() const { return static_cast<const StreamMLParser*>(this)->inSkippedTokens(); }
+inline void TokenParser::nopStreamStart() { static_cast<StreamMLParser*>(this)->nopStreamStart(); }
 
 #endif

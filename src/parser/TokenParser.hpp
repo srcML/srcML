@@ -39,53 +39,54 @@
 /**
  * TokenParser
  *
- * Interface for token parsing.
+ * Interface for token parsing. StreamMLParser is the only implementation, so the calls are not virtual, and are
+ * defined in StreamMLParser.hpp.
  */
 class TokenParser {
 
 public:
 
     /** abstract method for starting an element */
-    virtual void startElement(int) = 0;
+    void startElement(int);
 
     /** abstract method for starting an element that starts before skipped tokens */
-    virtual void startNoSkipElement(int) = 0;
+    void startNoSkipElement(int);
 
     /** abstract method for ending an element */
-    virtual void endElement(int) = 0;
+    void endElement(int);
 
     /** abstract method for starting an empty element */
-    virtual void emptyElement(int) = 0;
+    void emptyElement(int);
 
     /** abstract method for starting adding an element */
-    virtual void addElement(int) = 0;
+    void addElement(int);
 
     /** abstract method for completing any unended skipped elements */
-    virtual void completeSkip() = 0;
+    void completeSkip();
 
     /** abstract method for flushing skipped */
-    virtual void flushSkip() = 0;
+    void flushSkip();
 
     /** abstract method for SkipBufferSize */
-    virtual int SkipBufferSize() = 0;
+    int SkipBufferSize();
 
     /** abstract method for Current token */
-    virtual antlr::RefToken* CurrentToken() = 0;
+    antlr::RefToken* CurrentToken();
 
     /** abstract method for pausing the output of tokens */
-    virtual void pauseStream() = 0;
+    void pauseStream();
 
     /** abstract method for resuming the output of tokens */
-    virtual void resumeStream() = 0;
+    void resumeStream();
 
     /** abstract method for indicating if the stream is paused */
-    virtual bool isPaused() = 0;
+    bool isPaused();
 
     /** abstract method for indicating if skipped tokens, e.g., a preprocessor line, are being parsed */
-    virtual bool inSkippedTokens() const = 0;
+    bool inSkippedTokens() const;
 
     /** abstract method for replacing start of stream with a NOP */
-    virtual void nopStreamStart() = 0;
+    void nopStreamStart();
 
     /**
      * ~TokenParser
