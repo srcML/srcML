@@ -295,6 +295,9 @@ private:
 // Included in the generated srcMLParser.cpp file after antlr includes
 header "post_include_cpp" {
 
+// the implementation of the calls of TokenParser
+#include <StreamMLParser.hpp>
+
 // Ensures that a grammar rule forms a complete element.
 // Ends all modes started in the rule and closes any elements started in the rule.
 class CompleteElement {
