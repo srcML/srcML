@@ -304,7 +304,6 @@ private:
 	char buffer[32];
 };
 
-/// the token of srcML, with its category and positions, allocated from a pool of deleted tokens
 class Token {
 public:
 	static const int MIN_USER_TYPE = 4;
@@ -410,6 +409,9 @@ private:
 public:
 	/** token category */
 	int8_t category = -1;
+
+	/** a shared space is before the token, which the token buffer keeps instead of the space token */
+	bool leadingSpace = false;
 
 	/** start and end positions */
 	int line = 0;
@@ -1456,71 +1458,98 @@ inline void CharScanner::failNoViable() {
 
 /* Parser */
 
+class TokenStreamSelector;
+
 class alignas(128) TokenBuffer {
 public:
-	TokenBuffer(TokenStream& input_) : input(input_), nMarkers(0), markerOffset(0), numToConsume(0) {}
+	TokenBuffer(TokenStream& input_);
 	virtual ~TokenBuffer() {}
 
 	void reset() {
 		nMarkers = 0;
 		markerOffset = 0;
-		numToConsume = 0;
 		queue.clear();
 		la1token = nullptr;
+		syncCursor();
 	}
 	ANTLR_ALWAYS_INLINE int LA(unsigned int i) {
 		// the token at LT(1) is cached until the position changes; its type is read each time, since it may change
 		if (i == 1 && la1token)
 			return la1token->getType();
-		if (numToConsume > 0 || queue.entries() < i + markerOffset)
+		if (static_cast<size_t>(filled - current) < i)
 			fill(i);
-		Token* token = queue.elementAt(markerOffset + i - 1).get();
+		Token* token = current[i - 1].get();
 		if (i == 1)
 			la1token = token;
 		return token->getType();
 	}
 	const RefToken& LT(unsigned int i) {
-		if (numToConsume > 0 || queue.entries() < i + markerOffset)
+		if (static_cast<size_t>(filled - current) < i)
 			fill(i);
-		return queue.elementAt(markerOffset + i - 1);
+		return current[i - 1];
+	}
+	// the token at LT(1), which is being consumed, moved out when no position is marked, since then the buffer removes
+	// it; LA(1) is still read from the token
+	RefToken takeLT1() {
+		if (filled == current)
+			fill(1);
+		la1token = current->get();
+		if (nMarkers > 0)
+			return *current;
+		return std::move(*current);
 	}
 	unsigned int mark() {
-		syncConsume();
 		nMarkers++;
 		return markerOffset;
 	}
 	void rewind(unsigned int mark) {
 		la1token = nullptr;
-		syncConsume();
 		markerOffset = mark;
 		nMarkers--;
+		current = queue.data() + markerOffset;
 	}
-	void consume() { numToConsume++; la1token = nullptr; }
-	unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
+	void consume() {
+		la1token = nullptr;
+		if (nMarkers > 0)
+			markerOffset++;
+		else
+			queue.removeItems(1);
+		if (current != filled)
+			++current;
+	}
+	unsigned int entries() const { return static_cast<unsigned int>(filled - current); }
+	void setSpace(Token* token) { space = token; }
+	Token* la1() const { return la1token; }
+	size_t position(unsigned int i) const { return queue.position(markerOffset + i - 1); }
+	const RefToken* data() const { return current; }
 
 private:
-	void fill(unsigned int amount) {
-		syncConsume();
-		while (queue.entries() < amount + markerOffset)
-			queue.append(input.nextToken());
-	}
-	void syncConsume() {
-		if (numToConsume > 0) {
-			if (nMarkers > 0)
-				markerOffset += numToConsume;
-			else
-				queue.removeItems(numToConsume);
-			numToConsume = 0;
-		}
+	void fill(unsigned int amount);
+	void attachSpace();
+
+	// the cursor of LT(1) and the end of the tokens in the queue, set again when the queue changes its storage
+	void syncCursor() {
+		current = queue.data() + markerOffset;
+		filled = queue.data() + queue.entries();
 	}
 
 protected:
 	TokenStream& input;
+
+	// the input when it is a selector of lexers, which is called directly instead of through its virtual call
+	TokenStreamSelector* selector;
+
+	// the shared space token of the lexer, kept as a flag of the token after it instead of in the buffer
+	Token* space = nullptr;
+
 	unsigned int nMarkers;
 	unsigned int markerOffset;
-	unsigned int numToConsume;
 	Token* la1token = nullptr;
 	CircularQueue<RefToken> queue;
+
+	// the token at LT(1) and the end of the tokens in the queue, so a lookahead is from the cursor
+	RefToken* current = nullptr;
+	RefToken* filled = nullptr;
 
 private:
 	TokenBuffer(const TokenBuffer& other);
@@ -1814,6 +1843,29 @@ public:
 	void select(TokenStream* stream) { input = stream; }
 	void select(const std::string& sname) { input = getStream(sname); }
 };
+
+inline TokenBuffer::TokenBuffer(TokenStream& input_)
+    : input(input_), selector(dynamic_cast<TokenStreamSelector*>(&input_)), nMarkers(0), markerOffset(0) {}
+
+ANTLR_NOINLINE inline void TokenBuffer::fill(unsigned int amount) {
+	while (queue.entries() < amount + markerOffset) {
+		queue.append(selector ? selector->TokenStreamSelector::nextToken() : input.nextToken());
+
+		if (queue.back().get() == space)
+			attachSpace();
+	}
+	syncCursor();
+}
+
+ANTLR_NOINLINE inline void TokenBuffer::attachSpace() {
+	RefToken next = selector ? selector->TokenStreamSelector::nextToken() : input.nextToken();
+	if (next.get() == space || next->getType() == Token::EOF_TYPE) {
+		queue.append(std::move(next));
+		return;
+	}
+	next->leadingSpace = true;
+	queue.back() = std::move(next);
+}
 
 } // namespace antlr
 
