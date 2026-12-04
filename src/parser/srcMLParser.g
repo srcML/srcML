@@ -2739,6 +2739,55 @@ public:
     int last_consumed_guessing_mode = -1;
 
     /*
+      ScanTokens
+
+      The types of the tokens of the token buffer for a scan, read from the buffer directly while it has them, so
+      each token is not a separate lookahead.
+    */
+    struct ScanTokens {
+        antlr::TokenBuffer& buffer;
+        const antlr::RefToken* tokens = nullptr;
+        unsigned int count = 0;
+
+        ANTLR_ALWAYS_INLINE int type(unsigned int i) {
+            if (i > count) {
+                buffer.LA(i);
+                tokens = buffer.data();
+                count = buffer.entries();
+            }
+
+            return tokens[i - 1]->getType();
+        }
+    };
+
+    /*
+      compound_name_scan_end
+
+      For the call checks in C, the position past what is skipped after the name at position i, and past the members of a
+      compound name of compound_name_c, e.g., "p->x.y", or 0 when a member is not a plain name.
+    */
+    unsigned int compound_name_scan_end(ScanTokens& scan, unsigned int i) {
+
+        for (;;) {
+            while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+                ++i;
+
+            if (scan.type(i) != PERIOD && scan.type(i) != TRETURN)
+                return i;
+
+            // the member, past what is skipped
+            ++i;
+            while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+                ++i;
+
+            if (scan.type(i) != NAME || LT(i)->getText() == "operator"sv)
+                return 0;
+
+            ++i;
+        }
+    }
+
+    /*
       call_success_type
 
       Type of a call check when the call syntax succeeded, from the token after the call.
@@ -2837,6 +2886,9 @@ public:
     */
     int call_scan() {
 
+        // the tokens of the scan
+        ScanTokens scan{*tokens};
+
         if (getLanguage() != LANGUAGE_C && getLanguage() != LANGUAGE_CXX)
             return 0;
 
@@ -2844,15 +2896,21 @@ public:
         if (inSkippedTokens())
             return 0;
 
-        if (LA(1) != NAME || LT(1)->getText() == "operator"sv)
+        if (scan.type(1) != NAME || LT(1)->getText() == "operator"sv)
             return 0;
 
-        // the token after the name, past what is skipped
+        // the token after the name, past what is skipped, and in C, past the members of a compound name
         unsigned int i = 2;
-        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
-            ++i;
+        if (getLanguage() == LANGUAGE_C) {
+            i = compound_name_scan_end(scan, i);
+            if (!i)
+                return 0;
+        } else {
+            while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+                ++i;
+        }
 
-        const int token = LA(i);
+        const int token = scan.type(i);
         switch (token) {
         case TERMINATE:
         case COMMA:
@@ -2866,9 +2924,159 @@ public:
         case COLON:
             return token;
 
+        // in C, a name has no template or index, so these are operators after it
+        case REFOPS:
+        case TEMPOPS:
+        case TEMPOPE:
+        case LBRACKET:
+            return getLanguage() == LANGUAGE_C ? token : 0;
+
         default:
             return 0;
         }
+    }
+
+    /*
+      call_paren_scan
+
+      For perform_call_check() in C, the check from the token buffer, without parsing, of a name and one argument list
+      of only names, literals, operators, and parentheses, e.g., "f(a, b + 1)", which the call syntax of call_check
+      matches. Returns the position of the token after the argument list, with whether the argument list is empty, or 0
+      when the token buffer is not enough, e.g., for two names in a row, a keyword, or another argument list.
+    */
+    unsigned int call_paren_scan(bool& isempty, bool compound = false) {
+
+        // the tokens of the scan
+        ScanTokens scan{*tokens};
+
+        if (getLanguage() != LANGUAGE_C || !isoption(parser_options, SRCML_PARSER_OPTION_CPP))
+            return 0;
+
+        // EOL is a token of a preprocessor line
+        if (inSkippedTokens())
+            return 0;
+
+        if (scan.type(1) != NAME)
+            return 0;
+
+        // the "(" after the name, past what is skipped, and with compound, past the members of a compound name
+        unsigned int i = 2;
+        if (compound) {
+            i = compound_name_scan_end(scan, i);
+            if (!i)
+                return 0;
+        } else {
+            while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+                ++i;
+        }
+
+        if (scan.type(i) != LPAREN)
+            return 0;
+
+        // as call_check, empty only when the ")" is directly after the "("
+        isempty = scan.type(i + 1) == RPAREN;
+
+        // depth of the "()" pairs in the argument list, and whether the last token is a name
+        int depth = 0;
+        bool name = false;
+        for (++i; i < 4096; ++i) {
+
+            const int token = scan.type(i);
+            if (whitespace_token_set.member((unsigned int) token) || token == EOL)
+                continue;
+
+            switch (token) {
+            case LPAREN:
+                ++depth;
+                name = false;
+                break;
+
+            case RPAREN:
+                if (depth == 0) {
+
+                    // the token after the argument list, which is not another argument list
+                    unsigned int after = i + 1;
+                    while (whitespace_token_set.member((unsigned int) scan.type(after)) || scan.type(after) == EOL)
+                        ++after;
+
+                    // the guess consumes a comment or a preprocessor line there first, and handles some tokens specially
+                    const int next = scan.type(after);
+                    if (next == LPAREN || next == PREPROC || next == MACRO_NAME || next == C_ATTRIBUTE
+                        || next == VISUAL_CXX_ASM || next == 1 /* EOF */ || skip_tokens_set.member((unsigned int) next))
+                        return 0;
+
+                    return after;
+                }
+                --depth;
+                name = false;
+                break;
+
+            // two names in a row in the argument list are not an expression, where "void" is an identifier
+            case NAME:
+            case VOID:
+                if (name && depth == 0)
+                    return 0;
+                name = true;
+                break;
+
+            // a call keyword, which leaves whether the last token is a name
+            case SIZEOF: {
+                unsigned int next = i + 1;
+                while (whitespace_token_set.member((unsigned int) scan.type(next)) || scan.type(next) == EOL)
+                    ++next;
+                if (scan.type(next) == DOTDOTDOT || scan.type(next) == TEMPOPS || scan.type(next) == CUDA
+                    || skip_tokens_set.member((unsigned int) scan.type(next)))
+                    return 0;
+                break;
+            }
+
+            // tokens of the argument list, except a lambda of "[...]" followed by "(" or "{"
+            case LBRACKET: {
+                unsigned int end = i + 1;
+                while (end < 4096 && scan.type(end) != RBRACKET && scan.type(end) != 1 /* EOF */)
+                    ++end;
+                unsigned int next = end + 1;
+                while (whitespace_token_set.member((unsigned int) scan.type(next)) || scan.type(next) == EOL)
+                    ++next;
+                if (scan.type(next) == LPAREN || scan.type(next) == LCURLY
+                    || skip_tokens_set.member((unsigned int) scan.type(next)))
+                    return 0;
+                name = false;
+                break;
+            }
+
+            case COMMA:
+            case OPERATORS:
+            case MULTOPS:
+            case REFOPS:
+            case CONSTANTS:
+            case PERIOD:
+            case TRETURN:
+            case QMARK:
+            case COLON:
+            case EQUAL:
+            case ASSIGNMENT:
+            case STRING_START:
+            case STRING_END:
+            case CHAR_START:
+            case CHAR_END:
+            case RBRACKET:
+            case DESTOP:
+            case TEMPOPS:
+            case TEMPOPE:
+            case STRUCT:
+            case UNION:
+            case ENUM:
+            case CONST:
+                name = false;
+                break;
+
+            default:
+                return 0;
+            }
+        }
+
+        return 0;
     }
 
     /*
@@ -2880,6 +3088,9 @@ public:
       preprocessor line, a template, or a lambda.
     */
     unsigned int ternary_scan(bool& qmark) {
+
+        // the tokens of the scan
+        ScanTokens scan{*tokens};
 
         if (getLanguage() != LANGUAGE_C && getLanguage() != LANGUAGE_CXX)
             return 0;
@@ -2901,7 +3112,7 @@ public:
         bool inName = false;
         for (unsigned int i = 1; i < 4096; ++i) {
 
-            const int token = LA(i);
+            const int token = scan.type(i);
 
             // a name follows ".", "->", and "::" in a compound name, otherwise compound_name_inner may stop, e.g., "x->~T()", "x->main"
             if (member && !skip_tokens_set.member((unsigned int) token) && token != NAME)
@@ -2927,10 +3138,15 @@ public:
 
             // names that compound_name_inner may stop at, e.g., a CUDA kernel call, and "operator", which is a NAME in C
             case OPERATOR:
-            case TEMPOPS:
-            case DESTOP:
             case CUDA:
                 if (depth == 0)
+                    return 0;
+                break;
+
+            // a template or a destructor name in C++, but in C only operators, as a C name has neither
+            case TEMPOPS:
+            case DESTOP:
+                if (depth == 0 && cpp)
                     return 0;
                 break;
 
@@ -9157,9 +9373,17 @@ perform_call_check[CALL_TYPE& type, bool& isempty, int& call_count, int secondto
 
         // a name alone, from the token buffer, is a call check that fails after the name
         const int scan_token = call_scan();
+        bool scan_empty = false;
+        const unsigned int scan_end = scan_token ? 0 : call_paren_scan(scan_empty, true);
         if (scan_token) {
             call_count = 0;
             type = call_failed_type(0, 0, secondtoken);
+        } else if (scan_end) {
+
+            // a name and one argument list, from the token buffer, is a call check where the call syntax succeeds
+            call_count = 1;
+            isempty = scan_empty;
+            type = call_success_type(LA(scan_end), LA(1));
         } else {
 
         // the check does not change the state the scan does not, which is unused after the check
