@@ -211,7 +211,6 @@ void language_extension_registry::register_standard_file_extensions() {
     register_user_ext("cmake", Language::LANGUAGE_CMAKE);
 
     register_user_ext("qasm", Language::LANGUAGE_OPENQASM);
-    register_user_ext("inc", Language::LANGUAGE_OPENQASM);
 }
 
 /**
