@@ -55,8 +55,12 @@ header "post_include_cpp" {
 
 void KeywordLexer::changetotextlexer(int typeend, std::string delim) {
 
-    selector->push("text"); 
-    ((CommentTextLexer* ) (selector->getStream("text")))->init(typeend, onpreprocline, atstring, delim, isline, line_number, options);
+    // the text lexer is found by name only once
+    if (!textlexer)
+        textlexer = (CommentTextLexer*) selector->getStream("text");
+
+    selector->push(textlexer);
+    textlexer->init(typeend, onpreprocline, atstring, delim, isline, line_number, options);
 }
 
 int KeywordLexer::testLiteralsTable(int ttype) const {
@@ -449,6 +453,7 @@ public:
     int lastpos;
     int prev;
     int currentmode;
+
     // for JavaScript, the token stream that records the last tokens of this parse
     const TokenLookbackJavaScript* lookback = nullptr;
 
@@ -1169,19 +1174,25 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
                 table->add(keyword_map[i].text, keyword_map[i].token);
             }
     }
-    sharedLiteralTable = table.get();
+    literalTable = table.get();
 }
 
-private:
+protected:
     antlr::TokenStreamSelector* selector;
+
+    // the text lexer of the selector
+    CommentTextLexer* textlexer = nullptr;
 
     // keywords of the language in an open-addressed hash table, with an empty entry ending a probe
     static constexpr std::size_t LITERAL_TABLE_SIZE = 1024;
 
+    // a keyword in 16 bytes, with its length checked before its text
     struct Literal { const char* text = nullptr; uint8_t size = 0; int16_t token = 0; };
 
     struct LiteralTable {
         std::array<Literal, LITERAL_TABLE_SIZE> literals{};
+
+        // the longest keyword, so that a longer name is not looked up
         std::size_t maxSize = 0;
 
         void add(std::string_view name, int token) {
@@ -1193,13 +1204,16 @@ private:
         }
     };
 
-    const LiteralTable* sharedLiteralTable = nullptr;
+    // the keywords of the language, shared by the lexers of the language in a thread
+    const LiteralTable* literalTable = nullptr;
 
     static std::size_t literalHash(std::string_view name) {
         return (static_cast<unsigned char>(name[0]) * 31u + static_cast<unsigned char>(name[name.size() / 2]) * 7u
               + static_cast<unsigned char>(name.back()) + name.size() * 131u) & (LITERAL_TABLE_SIZE - 1);
     }
 
+    // whether text of the same size is the same, with a few overlapping word compares instead of a call, as nearly
+    // all keywords are short
     static bool sameText(const char* a, const char* b, std::size_t n) {
         if (n >= 8) {
             if (n > 16)
@@ -1231,10 +1245,10 @@ private:
     }
 
     int findLiteral(std::string_view name, int ttype) const {
-        if (name.empty() || name.size() > sharedLiteralTable->maxSize)
+        if (name.empty() || name.size() > literalTable->maxSize)
             return ttype;
-        for (std::size_t i = literalHash(name); sharedLiteralTable->literals[i].text; i = (i + 1) & (LITERAL_TABLE_SIZE - 1)) {
-            const Literal& literal = sharedLiteralTable->literals[i];
+        for (std::size_t i = literalHash(name); literalTable->literals[i].text; i = (i + 1) & (LITERAL_TABLE_SIZE - 1)) {
+            const Literal& literal = literalTable->literals[i];
             if (literal.size == name.size() && sameText(literal.text, name.data(), name.size()))
                 return literal.token;
         }
