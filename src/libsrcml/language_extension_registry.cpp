@@ -53,7 +53,6 @@ language_extension_registry::language_extension_registry() : registered_language
     { "cts",  Language::LANGUAGE_JAVASCRIPT },
     { "cmake", Language::LANGUAGE_CMAKE },
     { "qasm", Language::LANGUAGE_OPENQASM },
-    { "inc",  Language::LANGUAGE_OPENQASM },
     /* { "m",    Language::LANGUAGE_OBJECTIVE_C | Language::LANGUAGE_C } */ }), use_cpp_for_c(false)
     {}
 
