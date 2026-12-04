@@ -999,8 +999,6 @@ void CppCodeGenerator::genBitsets(std::vector<BitSet>& bitsetList, int maxVocabu
         BitSet& p = bitsetList[i];
         p.growToInclude(maxVocabulary);
 
-        println("const unsigned long " + prefix + getBitsetName(static_cast<int>(i)) + "_data_" + "[] = { " + p.toStringOfHalfWords() + " };");
-
         std::string t = "// ";
         for (int j = 0; j < tm->vocabularySize(); j++) {
             if (p.member(j)) {
@@ -1023,8 +1021,8 @@ void CppCodeGenerator::genBitsets(std::vector<BitSet>& bitsetList, int maxVocabu
         if (t != "// ")
             println(t);
 
-        println("const " + namespaceAntlr + "BitSet " + prefix + getBitsetName(static_cast<int>(i)) + "(" + getBitsetName(static_cast<int>(i)) +
-                "_data_," + std::to_string(p.size() / 32) + ");");
+        println("const " + namespaceAntlr + "BitSet " + prefix + getBitsetName(static_cast<int>(i)) + "({ " +
+                p.toStringOfHalfWords() + " });");
     }
 }
 
@@ -1033,7 +1031,6 @@ void CppCodeGenerator::genBitsetsHeader(std::vector<BitSet>& bitsetList, int max
     for (std::size_t i = 0; i < bitsetList.size(); i++) {
         BitSet& p = bitsetList[i];
         p.growToInclude(maxVocabulary);
-        println("static const unsigned long " + getBitsetName(static_cast<int>(i)) + "_data_" + "[];");
         println("static const " + namespaceAntlr + "BitSet " + getBitsetName(static_cast<int>(i)) + ";");
     }
 }

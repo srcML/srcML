@@ -14,6 +14,7 @@
 
 #include <string>
 #include <string_view>
+#include <initializer_list>
 #include <algorithm>
 #include <vector>
 #include <map>
@@ -510,6 +511,14 @@ public:
 	constexpr BitSet(const unsigned long* bits_, unsigned int nlongs) {
 		for (unsigned int i = 0; i < nlongs && i < WORDS * 2; i++)
 			storage[i >> 1] |= std::uint64_t(bits_[i] & 0xFFFFFFFFUL) << (32 * (i & 1));
+	}
+	constexpr BitSet(std::initializer_list<unsigned long> halfwords) {
+		unsigned int i = 0;
+		for (auto word : halfwords) {
+			if (i < WORDS * 2)
+				storage[i >> 1] |= std::uint64_t(word & 0xFFFFFFFFUL) << (32 * (i & 1));
+			++i;
+		}
 	}
 	void add(unsigned int el) {
 		if (el >= CAPACITY)
