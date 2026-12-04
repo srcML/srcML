@@ -16096,7 +16096,7 @@ member_init[] { ENTRY_DEBUG } :
   Used to push a name onto the namestack.
 */
 push_namestack[bool push = true] {
-        if (!push)
+        if (!push || (inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C)))
             return;
 
         namestack[1] = std::move(namestack[0]);
