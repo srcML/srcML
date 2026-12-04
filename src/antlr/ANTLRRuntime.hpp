@@ -1074,20 +1074,20 @@ class alignas(128) CharScanner : public TokenStream {
 public:
 	CharScanner(InputBuffer& cb, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(new LexerInputState(cb)), commitToPath(false), tabsize(8) {
+	      inputState(new LexerInputState(cb)), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
 	}
 	CharScanner(InputBuffer* cb, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(new LexerInputState(cb)), commitToPath(false), tabsize(8) {
+	      inputState(new LexerInputState(cb)), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
 	}
 	CharScanner(const LexerSharedInputState& state, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(state), commitToPath(false), tabsize(8) {
+	      inputState(state), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
 	}
 	virtual ~CharScanner() {}
 
 	int LA(unsigned int i) {
-		int c = inputState->getInput().LA(i);
+		int c = inputBuffer->LA(i);
 		if (caseSensitive)
 			return c;
 		return toLower(c);
@@ -1100,15 +1100,14 @@ public:
 		if (saveConsumedInput)
 			text += s;
 	}
-	void commit() { inputState->getInput().commit(); }
+	void commit() { inputBuffer->commit(); }
 	virtual void recover(const RecognitionException&, const BitSet& tokenSet) {
 		consume();
 		consumeUntil(tokenSet);
 	}
 	void consume() {
 		if (guessing == 0) {
-			// the raw character is appended, and is the same as LA(1) when case sensitive
-			int c = inputState->getInput().LA(1);
+			int c = inputBuffer->LA(1);
 			if (saveConsumedInput)
 				text += static_cast<char>(c);
 			if (c == '\t')
@@ -1116,7 +1115,7 @@ public:
 			else
 				inputState->column++;
 		}
-		inputState->getInput().consume();
+		inputBuffer->consume();
 	}
 	virtual void consumeUntil(int c) {
 		for (;;) {
@@ -1134,8 +1133,8 @@ public:
 			consume();
 		}
 	}
-	unsigned int mark() { return inputState->getInput().mark(); }
-	void rewind(unsigned int pos) { inputState->getInput().rewind(pos); }
+	unsigned int mark() { return inputBuffer->mark(); }
+	void rewind(unsigned int pos) { inputBuffer->rewind(pos); }
 	void match(int c) {
 		int la_1 = LA(1);
 		if (la_1 != c)
@@ -1296,9 +1295,12 @@ public:
 		else
 			std::cerr << getFilename().c_str() << ": warning: " << s.c_str() << std::endl;
 	}
-	virtual InputBuffer& getInputBuffer() { return inputState->getInput(); }
+	virtual InputBuffer& getInputBuffer() { return *inputBuffer; }
 	virtual LexerSharedInputState getInputState() { return inputState; }
-	virtual void setInputState(LexerSharedInputState state) { inputState = state; }
+	virtual void setInputState(LexerSharedInputState state) {
+		inputState = state;
+		inputBuffer = &inputState->getInput();
+	}
 	virtual int testLiteralsTable(int ttype) const {
 		std::map<std::string, int, CharScannerLiteralsLess>::const_iterator i = literals.find(std::string(text));
 		if (i != literals.end())
@@ -1326,6 +1328,7 @@ protected:
 	// pool of tokens of the thread of the scanner
 	Token::FreeTokens::List& tokenPool = Token::FreeTokens::local();
 	LexerSharedInputState inputState;
+	InputBuffer* inputBuffer;
 	bool commitToPath;
 	int tabsize;
 
