@@ -62,6 +62,7 @@ tokens {
     CMAKE_CACHE_EXPRESSION_START;
     CMAKE_GENERATOR_EXPRESSION_START;
     WS_EOL;
+    QUBITS;
 }
 
 {
@@ -257,13 +258,6 @@ CONSTANTS :
     )?
 ;
 
-protected
-QUBITS :
-    { startline = false; }
-    ('$')
-    (options { greedy = true; } : '0'..'9')*
-;
-
 NAME options { testLiterals = true; } :
     { startline = false; this->updateNonWhitespaceCharacters(); }
     
@@ -319,17 +313,12 @@ NAME options { testLiterals = true; } :
 
     { inLanguage(LANGUAGE_OPENQASM) }?
     (
-        (
-            ('a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' | '$')
-            ((options { greedy = true; } : '0'..'9' | 'a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' | '$')*)
-        ) |
-        (
-            { LA(1) == '$'}? ( { $setType(QUBITS); } QUBITS) |
-            (
-                ('a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' )
-                ((options { greedy = true; } : '0'..'9' | 'a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' )*)
-            )
-        )
+        // hardware qubits (e.g., $0)
+        '$' { $setType(QUBITS); }
+        (options { greedy = true; } : '0'..'9')* |
+
+        ('a'..'z' | 'A'..'Z' | '_' | '\200'..'\377')
+        (options { greedy = true; } : '0'..'9' | 'a'..'z' | 'A'..'Z' | '_' | '\200'..'\377')*
     )
 
     |

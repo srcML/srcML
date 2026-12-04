@@ -836,7 +836,7 @@ tokens {
     SRANGE_RANGE_CMAKE;
     SSCOPE;
 
-    // OPENQASM
+    // OpenQASM
     SARGUMENT_LIST_QUANTUM;
     SBARRIER_STATEMENT;
     SBOX_STATEMENT;
@@ -3071,8 +3071,8 @@ public:
     static const antlr::BitSet cmake_foreach_lists;
     static const antlr::BitSet cmake_keywords;
     static const antlr::BitSet cmake_expansion_expr_tokens;
-    static const antlr::BitSet types_openqasm_token_set;
-    static const antlr::BitSet annotatables_openqasm_token_set;
+    static const antlr::BitSet decl_start_qasm_token_set;
+    static const antlr::BitSet literal_qasm_token_set;
 
     // constructor
     srcMLParser(antlr::TokenStream& lexer, int lang, const OPTION_TYPE& options);
@@ -3141,7 +3141,7 @@ public:
     };
 
     // The number of tokens is the next highest "hundred" in srcMLParserTokenTypes.txt in the build directory
-    static constexpr std::size_t DUPLEX_RULES_SIZE = 700;
+    static constexpr std::size_t DUPLEX_RULES_SIZE = 800;
 
     // The duplex keyword values must start at a value 100 greater than the duplex rule size directly above
     /* Python */
@@ -3158,11 +3158,15 @@ public:
     static constexpr std::size_t JS_WITH_LPAREN      = DUPLEX_RULES_SIZE + 106;
     static constexpr std::size_t JS_YIELD_MULTOPS    = DUPLEX_RULES_SIZE + 107;
 
+    /* OpenQASM */
+    static constexpr std::size_t QASM_ELSE_IF = DUPLEX_RULES_SIZE + 100;
+
     // Any language rule size must be 200 greater than the duplex rule size
     // If there are ever more than 100 duplex keywords in a single language, this must change
     static constexpr std::size_t PYTHON_RULES_SIZE     = DUPLEX_RULES_SIZE + 200;
     static constexpr std::size_t JAVASCRIPT_RULES_SIZE = DUPLEX_RULES_SIZE + 200;
     static constexpr std::size_t CMAKE_RULES_SIZE      = DUPLEX_RULES_SIZE + 200;
+    static constexpr std::size_t OPENQASM_RULES_SIZE   = DUPLEX_RULES_SIZE + 200;
 
     // If downstream helpers expect INDEX, provide aliases matching the absolute codes above
     // If the helpers instead expect 0-based indices, change these to 0 and 1 respectively
@@ -3218,6 +3222,13 @@ public:
         return cmakeRules;
     }
 
+    /* OpenQASM */
+    static inline const std::array<Rule, OPENQASM_RULES_SIZE>& getStaticOpenQASMRules() {
+        static const std::array<Rule, OPENQASM_RULES_SIZE> openqasmRules =
+            getOpenQASMRules<OPENQASM_RULES_SIZE>();
+        return openqasmRules;
+    }
+
     bool processRule(const Rule& rule) {
         if (rule.notInMode != 0 && inMode(rule.notInMode))
             return false;
@@ -3259,8 +3270,8 @@ public:
             attribute_ts();
         }
 
-        // handle multiple OpenQASM attributes in a row
-        while (inLanguage(LANGUAGE_OPENQASM) && LA(1) == QASM_MODIFIER) {
+        // handle multiple pre-keyword OpenQASM annotations in a row
+        while (inLanguage(LANGUAGE_OPENQASM) && LA(1) == QASM_ATSIGN) {
             attribute_qasm();
         }
     }
@@ -3436,6 +3447,45 @@ public:
         temp_array[CMAKE_FOREACH]  = { SFOREACH_STATEMENT, 0, MODE_STATEMENT , 0, nullptr, &srcMLParser::cmake_foreach };
         temp_array[CMAKE_FUNCTION] = { SFUNCTION_DEFINITION, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::cmake_function };
         temp_array[CMAKE_MACRO]    = { SMACRO_DEFINITION, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::cmake_macro };
+
+        return temp_array;
+    }
+
+    template <size_t SIZE>
+    static constexpr std::array<Rule, SIZE> getOpenQASMRules() {
+        std::array<Rule, SIZE> temp_array;
+
+        /* GENERIC STATEMENTS */
+        temp_array[BREAK]    = { SBREAK_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
+        temp_array[CASE]     = { SCASE, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::case_qasm };
+        temp_array[CONTINUE] = { SCONTINUE_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
+        temp_array[DEFAULT]  = { SDEFAULT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, nullptr };
+        temp_array[ELSE]     = { SELSE, 0, MODE_STATEMENT | MODE_NEST | MODE_ELSE, 0, &srcMLParser::if_statement_start_kb, &srcMLParser::pseudo_block_qasm };
+        temp_array[FOR]      = { SFOR_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::for_control_qasm };
+        temp_array[IF]       = { SIF, 0, MODE_STATEMENT | MODE_NEST | MODE_IF | MODE_ELSE, 0, &srcMLParser::if_statement_start_kb, &srcMLParser::condition_qasm };
+        temp_array[RETURN]   = { SRETURN_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::optional_expression_qasm };
+        temp_array[SWITCH]   = { SSWITCH, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::condition_qasm };
+        temp_array[WHILE]    = { SWHILE_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::condition_qasm };
+
+        /* OPENQASM STATEMENTS */
+        temp_array[QASM_BARRIER]       = { SBARRIER_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::optional_quantum_arguments_qasm };
+        temp_array[QASM_BOX]           = { SBOX_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::duration_qasm };
+        temp_array[QASM_CALIBRATION]   = { SCALIBRATION_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, nullptr };
+        temp_array[QASM_DEFCAL]        = { SGATE_DEFCAL_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::gate_header_qasm };
+        temp_array[QASM_DEFCALGRAMMAR] = { SDEFCALGRAMMAR_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::literals_qasm };
+        temp_array[QASM_DELAY]         = { SDELAY_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::duration_qasm };
+        temp_array[QASM_END]           = { SEND_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
+        temp_array[QASM_EXTERN]        = { SEXTERN, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::extern_qasm };
+        temp_array[QASM_FUNCTION]      = { SFUNCTION_DEFINITION, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::function_header_qasm };
+        temp_array[QASM_GATE]          = { SGATE_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, &srcMLParser::gate_header_qasm };
+        temp_array[QASM_INCLUDE]       = { SINCLUDE_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::literals_qasm };
+        temp_array[QASM_MEASURE]       = { SMEASURE_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::measure_qasm };
+        temp_array[QASM_NOP]           = { SNOP_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::optional_quantum_arguments_qasm };
+        temp_array[QASM_RESET]         = { SRESET_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::optional_expression_qasm };
+        temp_array[QASM_VERSION]       = { SVERSION_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, &srcMLParser::literals_qasm };
+
+        /* DUPLEX KEYWORDS */
+        temp_array[QASM_ELSE_IF] = { SELSEIF, 0, MODE_STATEMENT | MODE_NEST | MODE_IF | MODE_ELSE, 0, &srcMLParser::if_statement_start_kb, &srcMLParser::condition_qasm };  // rule will consume 'if'
 
         return temp_array;
     }
@@ -3622,16 +3672,6 @@ start[] { ++start_count; ENTRY_DEBUG_START ENTRY_DEBUG } :
         // statements identified by pattern (i.e., do not start with a keyword)
         { inMode(MODE_NEST | MODE_STATEMENT) && !inMode(MODE_FUNCTION_TAIL) }?
         pattern_statements |
-
-        // openqasm types - forces types to be analyzed
-        { inLanguage(LANGUAGE_OPENQASM) }?
-        (
-            qasm_type_set
-            {
-                startNewMode(MODE_NEST | MODE_STATEMENT);
-            }
-            pattern_statements
-        ) |
 
         // in the middle of a statement
         statement_part
@@ -4497,133 +4537,27 @@ cmake_statement_level[] { ENTRY_DEBUG
 
 /*
   start_openqasm
+
+  Utilizes a table-based approach to detect and process statement-starting tokens.
+
+  Whitespace tokens are handled elsewhere and are automagically included
+  in the output stream.
+
+  Order of evaluation is important.
 */
+start_openqasm[] { ++start_count; ENTRY_DEBUG_START ENTRY_DEBUG } :
+        {
+            // check for potential statement-start tokens before anything else
+            openqasm_statements();
 
-start_openqasm[] {
-        ++start_count;
-
-        const size_t OPENQASM_RULES_SIZE = 800;
-
-        static const std::array<Rule, OPENQASM_RULES_SIZE> openqasm_rules = [this](){
-            std::array<Rule, OPENQASM_RULES_SIZE> temp_array;
-
-            /* GENERIC STATEMENTS */
-            temp_array[BREAK]              = { SBREAK_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
-            temp_array[CASE]               = { SCASE, 0, MODE_STATEMENT | MODE_NEST | MODE_CASE_QASM, MODE_EXPRESSION | MODE_LIST | MODE_EXPECT, nullptr, nullptr };
-            temp_array[CONTINUE]           = { SCONTINUE_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
-            temp_array[DEFAULT]            = { SDEFAULT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, nullptr };
-            temp_array[ELSE]               = { SELSE, 0, MODE_STATEMENT | MODE_NEST, 0, &srcMLParser::if_statement, nullptr };
-            temp_array[FOR]                = { SFOR_STATEMENT, 0, MODE_STATEMENT | MODE_NEST | MODE_FOR_LOOP_QASM, MODE_CONTROL | MODE_EXPECT | MODE_FOR_CONTROL_QASM, nullptr, nullptr };
-            temp_array[IF]                 = { SIF, 0, MODE_STATEMENT | MODE_NEST | MODE_IF | MODE_ELSE, MODE_CONDITION | MODE_EXPECT, &srcMLParser::if_statement, nullptr };
-            temp_array[RETURN]             = { SRETURN_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION | MODE_EXPECT, nullptr, nullptr };
-            temp_array[SWITCH]             = { SSWITCH, 0, MODE_STATEMENT | MODE_NEST | MODE_SWITCH_QASM, MODE_CONDITION | MODE_EXPECT, nullptr, nullptr};
-            temp_array[WHILE]              = { SWHILE_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, MODE_CONDITION | MODE_EXPECT, nullptr, nullptr };
-
-            /* OPENQASM STATEMENTS */
-            temp_array[QASM_BARRIER]       = { SBARRIER_STATEMENT, 0, MODE_STATEMENT, MODE_QUANTUM_ARGUMENT_LIST_QASM | MODE_EXPECT, nullptr, nullptr };
-            temp_array[QASM_BOX]           = { SBOX_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, MODE_BOX_QASM, nullptr, nullptr };
-            temp_array[QASM_CALIBRATION]   = { SCALIBRATION_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, nullptr };
-            temp_array[QASM_DEFCAL]        = { SGATE_DEFCAL_STATEMENT, 0, MODE_STATEMENT | MODE_NEST | MODE_DEFCAL_QASM, MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM | MODE_GATE_QUANTUM_PARAMETER_LIST_QASM | MODE_EXPECT, nullptr, &srcMLParser::compound_name };
-            temp_array[QASM_DEFCALGRAMMAR] = { SDEFCALGRAMMAR_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION, nullptr, nullptr };
-            temp_array[QASM_DELAY]         = { SDELAY_STATEMENT, 0, MODE_STATEMENT, MODE_DELAY_QASM, nullptr, nullptr };
-            temp_array[QASM_END]           = { SEND_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
-            temp_array[QASM_EXTERN]        = { SEXTERN, 0, MODE_STATEMENT | MODE_EXTERN_QASM, 0, nullptr };
-            temp_array[QASM_FUNCTION]      = { SFUNCTION_DEFINITION, 0, MODE_STATEMENT | MODE_NEST, MODE_FUNCTION_PARAMETER | MODE_VARIABLE_NAME | MODE_EXPECT, nullptr, nullptr };
-            temp_array[QASM_GATE]          = { SGATE_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM | MODE_GATE_QUANTUM_PARAMETER_LIST_QASM | MODE_EXPECT, nullptr, &srcMLParser::compound_name };
-            temp_array[QASM_INCLUDE]       = { SINCLUDE_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION, nullptr, nullptr };
-            temp_array[QASM_MEASURE]       = { SMEASURE_STATEMENT, 0, MODE_STATEMENT | MODE_MEASURE_QASM, MODE_EXPRESSION | MODE_EXPECT, nullptr, nullptr };
-            temp_array[QASM_NOP]           = { SNOP_STATEMENT, 0, MODE_STATEMENT, MODE_QUANTUM_ARGUMENT_LIST_QASM | MODE_EXPECT, nullptr, nullptr };
-            temp_array[QASM_PRAGMA]        = { SPRAGMA_STATEMENT, 0, MODE_STATEMENT | MODE_PRAGMA_QASM, 0, nullptr, nullptr };
-            temp_array[QASM_RESET]         = { SRESET_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION | MODE_EXPECT, nullptr, nullptr };
-            temp_array[QASM_VERSION]       = { SVERSION_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION, nullptr, nullptr };
-
-            return temp_array;
-        }();
-
-        // ensure the lparen deque never starts empty by adding a dummy entry
-        if (lparen_types_py.empty())
-            lparen_types_py.emplace_back('*');
-
-        if (LA(1) == QASM_MODIFIER && !inMode(MODE_EXPRESSION)) {
-            int post_attribute_token = perform_post_attribute_check_qasm();
-
-            if (post_attribute_token != -1) {
-                const auto& rule = openqasm_rules[post_attribute_token];
-                if (rule.elementToken && processRule(rule)) {
-                    return;
-                }
-            }
-        }
-
-        // invoke the table to handle keywords and duplex keywords
-        if (inMode(MODE_STATEMENT)) {
-            auto token = LA(1);
-
-            const auto& rule = openqasm_rules[token];
-            if (rule.elementToken && processRule(rule)) {
+            // a statement was started, so there is already output
+            if (processed_statement) {
+                processed_statement = false;
                 return;
             }
         }
 
-        // looking to start the control part of a for-loop
-        if (inMode(MODE_FOR_CONTROL_QASM)) {
-            replaceMode(MODE_CONTROL, MODE_TOP | MODE_CONTROL_INITIALIZATION | MODE_LIST);
-            startElement(SCONTROL);
-
-            control_initialization_qasm();
-        }
-
-
-        if (inMode(MODE_PRAGMA_QASM)) {
-            qasm_pragma();
-        }
-
-        ENTRY_DEBUG_START
-        ENTRY_DEBUG
-}:
-
-        // { inMode(MODE_PRAGMA_QASM) }?
-        // qasm_pragma |
-
-        // modified gate call (inv @ cx a, b;)
-        { LA(1) == NAME && perform_modified_gate_call_check_qasm() }?
-        qasm_modifier_call |
-
-        { inMode(MODE_DECL_QASM) }?
-        qasm_decl |
-
-        // range-based "in" only occurs in for-loops
-        { inTransparentMode(MODE_FOR_CONTROL_QASM) }?
-        range_in_qasm |
-
-        { inMode(MODE_BOX_QASM) || inMode(MODE_DELAY_QASM) }?
-        qasm_box_index |
-
-        { inTransparentMode(MODE_MEASURE_QASM) }?
-        measure_result_qasm |
-
-        // Looking for lparen when in a gate
-        { inMode(MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM) }?
-        openqasm_gate_classical_parameter_list |
-
-        // Quantum parameters
-        { inMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM) }?
-        openqasm_gate_quantum_parameter_list |
-
-        // Quantum arguments
-        { inMode(MODE_QUANTUM_ARGUMENT_LIST_QASM) }?
-        openqasm_quantum_argument_list |
-
-        { inTransparentMode(MODE_EXTERN_QASM) && types_openqasm_token_set.member(LA(1)) }? // extern decl
-        qasm_extern_decl |
-
-        { inTransparentMode(MODE_EXTERN_QASM) }? // extern function_decl
-        qasm_extern_function_decl |
-
-        // Get the type of a function when -> is encountered
-        function_type_qasm |
-
-        start
+        openqasm_rules
 ;
 exception
 catch[...] {
@@ -4636,6 +4570,70 @@ catch[...] {
         else
             consume();
 }
+
+/*
+  openqasm_statements
+
+  Checks for tokens that start a statement in OpenQASM, i.e., keywords in the table and declarations.
+  Any attributes occur before the token that starts the statement.
+*/
+openqasm_statements[] {
+        ENTRY_DEBUG
+
+        if (!inMode(MODE_STATEMENT))
+            return;
+
+        // get const reference to the static array (no stack allocation)
+        const auto& openqasmRules = getStaticOpenQASMRules();
+
+        int token = LA(1) == QASM_ATSIGN ? perform_post_attribute_check_qasm() : LA(1);
+
+        // special case: a pragma ends at the end of the line, not at a TERMINATE
+        if (token == QASM_PRAGMA) {
+            pragma_qasm();
+            processed_statement = true;
+            return;
+        }
+
+        // looking for a declaration; do not confuse with a cast (e.g., "int(a);")
+        if (decl_start_qasm_token_set.member((unsigned int) token) && (LA(1) == QASM_ATSIGN || !perform_call_check_qasm())) {
+            declaration_statement_qasm();
+            processed_statement = true;
+            return;
+        }
+
+        // special case: "else if" has a rule of its own
+        if (token == ELSE && next_token() == IF)
+            token = QASM_ELSE_IF;
+
+        // looking for keyword-based statements in the table
+        const auto& rule = openqasmRules[token];
+        if (rule.elementToken && processRule(rule))
+            processed_statement = true;
+} :;
+
+/*
+  openqasm_rules
+
+  Processes tokens that do not begin a keyword-based statement or a declaration in OpenQASM.
+*/
+openqasm_rules[] { ENTRY_DEBUG } :
+        // end of file
+        eof |
+
+        // end of line
+        line_continuation | EOL | LINE_COMMENT_START | LINE_DOXYGEN_COMMENT_START |
+
+        // characters with special actions that usually end currently open elements
+        block_end | terminate |
+
+        // expressions are always matched completely, so "{" can only start a block here
+        { LA(1) == LCURLY /* eliminates ANTLR warning */ }?
+        lcurly |
+
+        // must be an expression statement, including a gate call
+        expression_statement_qasm
+;
 
 /*
   keyword_statements
@@ -11594,25 +11592,6 @@ lcurly[bool content = true] { ENTRY_DEBUG } :
 
                 endMode();
             }
-
-            // OpenQASM
-            if(inLanguage(LANGUAGE_OPENQASM) && inTransparentMode(MODE_FUNCTION_TYPE_QASM)) {
-                endDownToMode(MODE_FUNCTION_TYPE_QASM);
-                endMode(MODE_FUNCTION_TYPE_QASM);
-            }
-
-            if(inLanguage(LANGUAGE_OPENQASM) && inTransparentMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM)) {
-                endDownToMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM);
-                endMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM);
-            }
-
-            if(inLanguage(LANGUAGE_OPENQASM) && inTransparentMode(MODE_FOR_LOOP_QASM)) {
-                endDownToMode(MODE_FOR_LOOP_QASM);
-            }
-
-            if(inLanguage(LANGUAGE_OPENQASM) && (inTransparentMode(MODE_CASE_QASM) && !inMode(MODE_SWITCH_QASM))) {
-                endDownToMode(MODE_CASE_QASM);
-            }
         }
 
         lcurly_base[content]
@@ -12306,10 +12285,6 @@ statement_part[] {
         terminate_post
         keyword_statements |
 
-        // If in OpenQASM for loop, { means end the control and start block, not expression block.
-        { inMode(MODE_EXPRESSION) && (inTransparentMode(MODE_FOR_LOOP_QASM) || inTransparentMode(MODE_CASE_QASM)) }?
-        lcurly |
-
         // already in an expression
         // colons were not in the expression rule, but that changed with TypeScript
         { inMode(MODE_EXPRESSION) && LA(1) != COLON }?
@@ -12503,19 +12478,6 @@ bar[] { LightweightElement element(this); ENTRY_DEBUG } :
 */
 comma[] { bool markup_comma = true; ENTRY_DEBUG } :
         {
-            // OpenQASM stuff
-            if (inLanguage(LANGUAGE_OPENQASM)) {
-                markup_comma = false; // NEVER mark up comma in OpenQASM
-            }
-            if (
-                inLanguage(LANGUAGE_OPENQASM)
-                && (inTransparentMode(MODE_GATE_PARAMETER_QASM) ||
-                    inTransparentMode(MODE_QUANTUM_ARGUMENT_QASM))
-            ) {
-                endDownToMode(MODE_GATE_PARAMETER_QASM);
-                endMode(MODE_GATE_PARAMETER_QASM);
-            }
-
             // ensure comma is unmarked in certain instances for JavaScript
             if (
                 inTransparentMode(MODE_IMPORT_JS)
@@ -13521,7 +13483,7 @@ pattern_check_core[
                     { !inLanguage(LANGUAGE_CSHARP) || LA(1) != ASYNC }?
                     set_bool[operatorname, false]
                     set_bool[sawdcolon, LA(2) == DCOLON]
-                    (compound_name | qubits_literal_qasm) set_bool[foundpure]
+                    compound_name set_bool[foundpure]
                     set_bool[isoperator, isoperator || (inLanguage(LANGUAGE_CXX_FAMILY) && operatorname)]
                     set_bool[operatorname, false] |
 
@@ -15407,9 +15369,6 @@ identifier_list[] { ENTRY_DEBUG } :
 
         // Python
         PY_2_EXEC | PY_2_PRINT | PY_ASYNC | PY_CASE | PY_MATCH | PY_TYPE
-
-        // OpenQASM
-        qasm_type_set | QASM_MEASURE
 ;
 
 /*
@@ -16108,11 +16067,7 @@ single_keyword_specifier[] { SingleElement element(this); ENTRY_DEBUG } :
             CONST |
 
             // Apple
-            BLOCK | WEAK | STRONG |
-
-            // OpenQASM
-            { inLanguage(LANGUAGE_OPENQASM) }?
-            (QASM_CONST | QASM_INPUT | QASM_MUTABLE | QASM_OUTPUT | QASM_READONLY)
+            BLOCK | WEAK | STRONG
         )
 ;
 
@@ -16441,21 +16396,13 @@ annotation[] { CompleteElement element(this); ENTRY_DEBUG } :
 */
 call[int call_count = 1] { ENTRY_DEBUG } :
         {
-            if (!inLanguage(LANGUAGE_OPENQASM)) {
-                do {
-                    // start a new mode that will end after the argument list
-                    startNewMode(MODE_ARGUMENT | MODE_LIST | MODE_ARGUMENT_LIST | MODE_FUNCTION_CALL);
+            do {
+                // start a new mode that will end after the argument list
+                startNewMode(MODE_ARGUMENT | MODE_LIST | MODE_ARGUMENT_LIST | MODE_FUNCTION_CALL);
 
-                    // start the function call element
-                    startElement(SFUNCTION_CALL);
-                } while (--call_count > 0);
-            }
-            else {
-                startNewMode(MODE_FUNCTION_CALL);
+                // start the function call element
                 startElement(SFUNCTION_CALL);
-                startNewMode(MODE_ARGUMENT | MODE_LIST | MODE_ARGUMENT_LIST);
-            }
-
+            } while (--call_count > 0);
         }
 
         (
@@ -16485,7 +16432,7 @@ call_argument_list[] { ENTRY_DEBUG } :
             startElement(SARGUMENT_LIST);
 
             // lparen starts a call
-            if (inLanguage(LANGUAGE_PYTHON) || (inLanguage(LANGUAGE_OPENQASM) && !inTransparentMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM)))
+            if (inLanguage(LANGUAGE_PYTHON))
                 lparen_types_py.emplace_back('c');  // call LPAREN
 
             // lparen starts a call
@@ -18434,22 +18381,18 @@ expression_statement[CALL_TYPE type = NOCALL, int call_count = 1] { ENTRY_DEBUG 
   variable_declaration_statement
 */
 variable_declaration_statement[int type_count] { ENTRY_DEBUG } :
-        { inLanguage(LANGUAGE_OPENQASM) && !types_openqasm_token_set.member(LA(1)) }?
-        qasm_call |
-        (
-            {
-                startNewMode(MODE_STATEMENT);
+        {
+            startNewMode(MODE_STATEMENT);
 
-                if (!inTransparentMode(MODE_TYPEDEF) || inTransparentMode(MODE_CLASS | MODE_INNER_DECL)) {
-                    // start the declaration statement
-                    startElement(SDECLARATION_STATEMENT);
+            if (!inTransparentMode(MODE_TYPEDEF) || inTransparentMode(MODE_CLASS | MODE_INNER_DECL)) {
+                // start the declaration statement
+                startElement(SDECLARATION_STATEMENT);
 
-                    pauseStream();
-                }
+                pauseStream();
             }
+        }
 
-            variable_declaration[type_count]
-        )
+        variable_declaration[type_count]
 ;
 
 /*
@@ -19088,24 +19031,13 @@ sole_destop[] { LightweightElement element(this); ENTRY_DEBUG } :
 
   Used to mark up a right parenthesis.
 */
-rparen_operator[bool markup = true, bool wascall = false] { LightweightElement element(this); ENTRY_DEBUG } :
+rparen_operator[bool markup = true] { LightweightElement element(this); ENTRY_DEBUG } :
         {
             if (markup && !inMode(MODE_END_ONLY_AT_RPAREN))
                 startElement(SOPERATOR);
         }
 
         RPAREN
-
-        {
-            if (
-               inLanguage(LANGUAGE_OPENQASM)
-               && wascall
-               && (LA(1) == NAME || LA(1) == QUBITS)
-               ) {
-                endDownToMode(MODE_FUNCTION_CALL);
-                openqasm_quantum_argument_list();
-            }
-        }
 ;
 
 /*
@@ -19121,7 +19053,7 @@ rparen[bool markup = true, bool end_control_incr = false] {
         ENTRY_DEBUG
 } :
         {
-            if ((inLanguage(LANGUAGE_PYTHON) && !lparen_types_py.empty()) || inLanguage(LANGUAGE_OPENQASM)) {
+            if (inLanguage(LANGUAGE_PYTHON) && !lparen_types_py.empty()) {
                 switch (lparen_types_py.back()) {
                     // found Python rparen that ends a call
                     case 'c':
@@ -19205,7 +19137,7 @@ rparen[bool markup = true, bool end_control_incr = false] {
                 setMode(MODE_END_CONTROL);
         }
 
-        rparen_operator[markup, wascall]
+        rparen_operator[markup]
 
         {
             if (isempty) {
@@ -20134,9 +20066,6 @@ literals[] { ENTRY_DEBUG } :
 
         { inLanguage(LANGUAGE_PYTHON) }?
         (dquote_literal_py | squote_literal_py) |
-
-        { inLanguage(LANGUAGE_OPENQASM) }?
-        qubits_literal_qasm |
 
         string_literal | char_literal | literal | boolean | null_literal |
         complex_literal | nil_literal | none_literal | ellipsis_literal
@@ -35264,556 +35193,1065 @@ builtin_command_cmake[] { ENTRY_DEBUG
         endMode(MODE_COMMAND_CMAKE);
 }:;
 
-//// OPENQASM FUNCTIONS
 /*
-  openqasm_gate_classical_parameter_list
+  expression_statement_qasm
 
-  Handles a classical parameter list of a gate
-  Assumes MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM is active
+  Handles an OpenQASM expression statement, including a gate call.  The TERMINATE is handled by terminate.
 */
-
-openqasm_gate_classical_parameter_list[] { CompleteElement element(this); ENTRY_DEBUG; } :
+expression_statement_qasm[] { ENTRY_DEBUG } :
         {
-            assertMode(MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM);
+            startNewMode(MODE_STATEMENT);
 
-            startNewMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT);
-
-            startElement(SPARAMETER_LIST);
+            startElement(SEXPRESSION_STATEMENT);
         }
 
-        LPAREN
-
-        (
-            {
-                // we are in parameter list, must end current parameter
-                if(!inMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT))
-                    endMode();
-            }
-            comma |
-
-            { inTransparentMode(MODE_DEFCAL_QASM) }?
-            complete_parameter |
-
-            complete_openqasm_gate_parameter
+        (options { greedy = true; } :
+            attribute_qasm
         )*
 
-        rparen[false]
-;
-
-openqasm_gate_quantum_parameter_list[] { CompleteElement element(this); ENTRY_DEBUG; } :
-        {
-            assertMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM);
-
-            startNewMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT);
-
-            startElement(SPARAMETER_LIST_QUANTUM);
-        }
-
         (
-            {
-                // we are in parameter list, must end current parameter
-                if(!inMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT))
-                    endMode();
-            }
-            comma |
+            { perform_gate_call_check_qasm() }?
+            gate_call_qasm |
 
-            complete_openqasm_gate_parameter
-        )*
-;
-
-openqasm_quantum_argument_list[] { ENTRY_DEBUG; } :
-        {
-            assertMode(MODE_QUANTUM_ARGUMENT_LIST_QASM);
-
-            startNewMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT);
-
-            startElement(SARGUMENT_LIST_QUANTUM);
-        }
-
-        (
-            {
-                if(!inMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT))
-                    endMode();
-            }
-            comma |
-
-            complete_openqasm_quantum_argument
-        )*
-;
-
-openqasm_argument_list[] { ENTRY_DEBUG; } :
-        {
-            assertMode(MODE_ARGUMENT_LIST_QASM);
-
-            startNewMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT);
-
-            startElement(SARGUMENT_LIST);
-        }
-
-        (
-            {
-                if(!inMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT))
-                    endMode();
-            }
-            comma |
-
-            complete_openqasm_quantum_argument
-        )*
-;
-
-complete_openqasm_gate_parameter[] { ENTRY_DEBUG; } :
-        {
-            startNewMode(MODE_GATE_PARAMETER_QASM);
-
-            startElement(SPARAMETER);
-
-            startNewMode(MODE_VARIABLE_NAME | MODE_EXPECT);
-
-            startElement(SDECLARATION);
-
-        }
-
-        (
-            compound_name | qubits_literal_qasm
+            expression_qasm
         )
 ;
 
+/*
+  declaration_statement_qasm
 
-complete_openqasm_quantum_argument[] { ENTRY_DEBUG; } :
+  Handles an OpenQASM declaration statement.  The TERMINATE is handled by terminate.
+*/
+declaration_statement_qasm[] { ENTRY_DEBUG } :
         {
-            startNewMode(MODE_QUANTUM_ARGUMENT_QASM);
+            startNewMode(MODE_STATEMENT);
 
+            startElement(SDECLARATION_STATEMENT);
         }
 
-        (
-            argument
-        )
+        declaration_qasm
 ;
 
+/*
+  declaration_qasm
 
-function_type_qasm[] { ENTRY_DEBUG } :
-        QASM_ARROW
-
+  Handles an OpenQASM declaration.  The name is optional since types can appear alone in an "extern" parameter list.
+*/
+declaration_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
         {
-            startNewMode(MODE_FUNCTION_TYPE_QASM);
-
-            startElement(STYPE);
-
-            // startNewMode(MODE_VARIABLE_NAME);
-
-            // startElement(SNAME);
-        }
-
-        compound_name
-
-        {
-            endDownToMode(MODE_FUNCTION_TYPE_QASM);
-            endMode(MODE_FUNCTION_TYPE_QASM);
-        }
-;
-
-
-measure_result_qasm[] { ENTRY_DEBUG } :
-        {
-            endDownToMode(MODE_EXPRESSION);
-            endMode(MODE_EXPRESSION);
-        }
-
-        QASM_ARROW
-
-        {
-            startNewMode(MODE_VARIABLE_NAME | MODE_EXPECT);
-        }
-;
-
-control_initialization_qasm[] { ENTRY_DEBUG } :
-        {
-
-            startNewMode(MODE_INIT_QASM);
-
-            startElement(SINIT);
-        }
-
-        qasm_decl
-
-        {
-            endDownToMode(MODE_INIT_QASM);
-            endMode(MODE_INIT_QASM);
-        }
-;
-
-range_in_qasm[] { ENTRY_DEBUG } :
-        {
-            startNewMode(MODE_EXPRESSION | MODE_EXPECT);
-
-            startElement(SRANGE_IN);
-        }
-
-        QASM_IN
-;
-
-
-
-qasm_decl[] { CompleteElement element(this); ENTRY_DEBUG } :
-        {
-            startNewMode(MODE_DECL_QASM);
+            startNewMode(MODE_LOCAL);
 
             startElement(SDECLARATION);
+        }
 
-            startNewMode(MODE_DECL_TYPE_QASM);
+        (options { greedy = true; } :
+            attribute_qasm
+        )*
+
+        type_qasm
+
+        (options { greedy = true; } :
+            compound_name_qasm
+        )*
+
+        (options { greedy = true; } :
+            declaration_init_qasm
+        )*
+;
+
+/*
+  declaration_init_qasm
+
+  Handles the initialization of an OpenQASM declaration.
+*/
+declaration_init_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SDECLARATION_INITIALIZATION);
+        }
+
+        EQUAL
+        expression_qasm
+;
+
+/*
+  type_qasm
+
+  Handles an OpenQASM type, including any specifiers.
+*/
+type_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
 
             startElement(STYPE);
-
         }
 
-        { types_openqasm_token_set.member(LA(1)) }?
-        compound_name
+        (options { greedy = true; } :
+            specifier_qasm
+        )*
 
-        {
-            endDownToMode(MODE_DECL_QASM);
-        }
-
-        compound_name
-
-        {
-            endDownToMode(MODE_DECL_QASM);
-            endMode(MODE_DECL_QASM);
-        }
-
-
+        compound_name_qasm
 ;
 
-qasm_type_set[] { ENTRY_DEBUG } :
+/*
+  return_type_qasm
 
-        QASM_QUBIT_TYPE | QASM_QREG_TYPE | QASM_INT_TYPE |
-        QASM_UNIT_TYPE | QASM_FLOAT_TYPE | QASM_BIT_TYPE |
-        QASM_CREG_TYPE | QASM_BOOL_TYPE | QASM_ANGLE_TYPE |
-        QASM_COMPLEX_TYPE | QASM_DURATION_TYPE | QASM_ARRAY_TYPE |
-        QASM_STRETCH_TYPE | QASM_WAVEFORM_TYPE | QASM_PORT_TYPE |
-        QASM_FRAME_TYPE | QASM_LET_TYPE
+  Handles the return type of an OpenQASM function or calibration, starting with an arrow ("->").
+*/
+return_type_qasm[] { ENTRY_DEBUG } :
+        QASM_ARROW
+        type_qasm
 ;
 
-qasm_box_index[] { ENTRY_DEBUG } :
+/*
+  specifier_qasm
+
+  Used to mark specifiers in OpenQASM.
+*/
+specifier_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
         {
-            startNewMode(MODE_STMT_INDEX_QASM);
+            startElement(SFUNCTION_SPECIFIER);
+        }
+
+        (QASM_CONST | QASM_INPUT | QASM_MUTABLE | QASM_OUTPUT | QASM_READONLY)
+;
+
+/*
+  type_keyword_qasm
+
+  All of the keywords that are types in OpenQASM.
+*/
+type_keyword_qasm[] { ENTRY_DEBUG } :
+        QASM_ANGLE | QASM_ARRAY | QASM_BIT | QASM_BOOL | QASM_COMPLEX | QASM_CREG | QASM_DURATION | QASM_FLOAT |
+        QASM_FRAME | QASM_INT | QASM_LET | QASM_PORT | QASM_QREG | QASM_QUBIT | QASM_STRETCH | QASM_UINT | QASM_WAVEFORM
+;
+
+/*
+  compound_name_qasm
+
+  Handles an OpenQASM name with optional member access and indices (e.g., "a.b" or "q[0]").
+*/
+compound_name_qasm[] {
+        CompleteElement element(this);
+        bool iscompound = next_token() == PERIOD || next_token() == LBRACKET;
+
+        ENTRY_DEBUG
+} :
+        {
+            startNewMode(MODE_LOCAL);
+
+            // outer name
+            if (iscompound)
+                startElement(SNAME);
+        }
+
+        name_qasm
+
+        (options { greedy = true; } :
+            (period name_qasm) |
+
+            index_qasm
+        )*
+;
+
+/*
+  name_qasm
+
+  Handles a single OpenQASM name.  Types are names.
+*/
+name_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
+        {
+            startElement(SNAME);
+        }
+
+        (NAME | type_keyword_qasm)
+;
+
+/*
+  keyword_name_qasm
+
+  Handles keywords that are the name of a calibration in OpenQASM (e.g., "defcal measure $0").
+*/
+keyword_name_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
+        {
+            startElement(SNAME);
+        }
+
+        (QASM_BARRIER | QASM_DELAY | QASM_MEASURE | QASM_RESET)
+;
+
+/*
+  index_qasm
+
+  Handles an OpenQASM index, which is also used for type sizes, ranges, and durations.
+*/
+index_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
 
             startElement(SINDEX);
         }
 
         LBRACKET
 
-        variable_identifier_array_grammar_sub_contents
-
-        {
-            endDownToMode(MODE_STMT_INDEX_QASM);
-        }
-
-        RBRACKET
-
-        {
-            endElement(SINDEX);
-
-            if (inTransparentMode(MODE_DELAY_QASM)) {
-                startNewMode(MODE_QUANTUM_ARGUMENT_LIST_QASM | MODE_EXPECT);
-            }
-        }
-;
-
-qasm_extern_decl[] { ENTRY_DEBUG } :
-        qasm_decl
-;
-
-qasm_extern_function_decl[] { ENTRY_DEBUG } :
-        {
-            startNewMode(MODE_FUNCTION_DECL_QASM);
-
-            startElement(SFUNCTION_DECLARATION);
-        }
-
-        compound_name
-
-        parameter_list
-
-        function_type_qasm
-
-;
-
-qasm_call[] { ENTRY_DEBUG } :
-    {
-        startNewMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
-        startElement(SEXPRESSION_STATEMENT);
-
-        startNewMode(MODE_QUANTUM_CALL_EXPR_QASM);
-        startElement(SEXPRESSION);
-
-        startNewMode(MODE_QUANTUM_CALL_QASM);
-        startElement(SFUNCTION_CALL);
-    }
-
-    compound_name
-
-    {
-        startNewMode(MODE_QUANTUM_ARGUMENT_LIST_QASM);
-    }
-
-    openqasm_quantum_argument_list
-
-    {
-        endDownToMode(MODE_QUANTUM_CALL_QASM);
-        endMode(MODE_QUANTUM_CALL_QASM);
-        
-        endDownToMode(MODE_QUANTUM_CALL_EXPR_QASM);
-        endMode(MODE_QUANTUM_CALL_EXPR_QASM);
-        
-    }
-
-    TERMINATE
-
-    {
-        endDownToMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
-        endMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
-    }
-;
-
-qasm_modifier_call[] { ENTRY_DEBUG } :
-    {
-        startNewMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
-        startElement(SEXPRESSION_STATEMENT);
-
-        startNewMode(MODE_QUANTUM_CALL_EXPR_QASM);
-        startElement(SEXPRESSION);
-
-        startNewMode(MODE_QUANTUM_CALL_QASM);
-        startElement(SFUNCTION_CALL);
-    }
-    
-
-    {
-        while ( perform_modified_gate_call_check_qasm() ) {
-            startNewMode(MODE_MODIFIER_QASM);
-            startElement(SMODIFIER);
-            startNewMode(MODE_EXPRESSION | MODE_EXPECT);
-
-        {
-            while(true) {
-                if (LA(1) == QASM_MODIFIER || LA(1) == TERMINATE) {
-                    break;
-                }
-                else {
-                    expression();
-                }
-            }
-            if (LA(1) == RPAREN) {
-                rparen();
-            }
-        }
-
-            endDownToMode(MODE_MODIFIER_QASM);
-
-            qasm_modifier();
-
-            endMode(MODE_MODIFIER_QASM);
-        }
-    }
-
-    compound_name
-
-    {
-        if (LA(1) == LPAREN) {
-            
-            startNewMode(MODE_ARGUMENT_LIST_QASM);
-            startElement(SARGUMENT_LIST);
-
-            qasm_lparen();
-
-            while (LA(1) != RPAREN) {
-                while(true) {
-                    if (LA(1) == RPAREN || LA(1) == TERMINATE) {
-                        break;
-                    }
-                    else if(LA(1) == COMMA) {
-                        consume();
-                    }
-                    else {
-                        argument();
-                        endDownToMode(MODE_ARGUMENT);
-                        endMode(MODE_ARGUMENT);
-                    }
-                    
-                }
-
-                // endDownToMode(MODE_ARGUMENT_QASM);
-                // endMode(MODE_ARGUMENT_QASM);
-
-                
-            }
-            if (LA(1) == RPAREN) {
-                consume();
-            }
-            endDownToMode(MODE_ARGUMENT_LIST_QASM);
-            endMode(MODE_ARGUMENT_LIST_QASM);
-        }
-
-    }
-
-
-    {
-        startNewMode(MODE_QUANTUM_ARGUMENT_LIST_QASM);
-    }
-    openqasm_quantum_argument_list
-
-
-    {
-        endDownToMode(MODE_QUANTUM_CALL_QASM);
-        endMode(MODE_QUANTUM_CALL_QASM);
-        
-        endDownToMode(MODE_QUANTUM_CALL_EXPR_QASM);
-        endMode(MODE_QUANTUM_CALL_EXPR_QASM);
-        
-    }
-
-    TERMINATE
-
-    {
-        endDownToMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
-        endMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
-    }
-;
-
-qasm_modifier[] { ENTRY_DEBUG } :
-    QASM_MODIFIER
-;
-
-qasm_lparen[] { ENTRY_DEBUG } :
-    LPAREN
-;
-
-
-perform_modified_gate_call_check_qasm returns [bool is_modifier] {
-    is_modifier = false;
-    int start = mark();
-    inputState->guessing++;
-
-    try {
-        while (true) {
-            if (LA(1) == QASM_MODIFIER) {
-                is_modifier = true;
-                break;
-            }
-            else if (LA(1) == TERMINATE || LA(1) == 1) {
-                break;
-            }
-            else {
-                consume();
-            }
-        }
-    }
-    catch (...) {}
-
-    inputState->guessing--;
-    rewind(start);
-
-    ENTRY_DEBUG 
-} :;
-
-
-perform_post_attribute_check_qasm[] returns [int keyword] {
-        keyword = -1;
-        int last_consumed_current = last_consumed;
-        int start = mark();
-        inputState->guessing++;
-
-        try {
-            while (true) {
-                consume();
-
-                if (annotatables_openqasm_token_set.member((unsigned int)LA(1)) || LA(1) == TERMINATE || LA(1) == 1)
-                    break;
-            }
-
-            if (
-                annotatables_openqasm_token_set.member((unsigned int)LA(1))
-            )
-                keyword = LA(1);
-        }
-        catch (...) {}
-
-        inputState->guessing--;
-        rewind(start);
-
-        last_consumed = last_consumed_current;
-
-        ENTRY_DEBUG
-} :;
-
-attribute_qasm[] { ENTRY_DEBUG } :
-        {
-            startNewMode(MODE_DECORATOR_PY);
-
-            startElement(SATTRIBUTE);
-        }
-
-        QASM_MODIFIER
-
-        {
-            startNewMode(MODE_EXPRESSION | MODE_EXPECT);
-        }
-
-        (
-
-            // decorators can have arguments
-            { inMode(MODE_ARGUMENT) }?
-            argument |
-
-            { !annotatables_openqasm_token_set.member((unsigned int)LA(1)) }?
-            expression |
-
-            comma
+        (options { greedy = true; } :
+            expression_qasm | COMMA
         )*
 
-        {
-            if (inTransparentMode(MODE_DECORATOR_PY)) {
-                endDownToMode(MODE_DECORATOR_PY);
-                endMode(MODE_DECORATOR_PY);
-            }
-        }
+        RBRACKET
 ;
 
+/*
+  expression_qasm
 
-qubits_literal_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
+  Matches a complete OpenQASM expression (no stream).
+*/
+expression_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SEXPRESSION);
+        }
+
+        expression_part_qasm
+;
+
+/*
+  expression_part_qasm
+
+  Matches the contents of an OpenQASM expression.  Consecutive operands (e.g., "a b") are not part of the same expression.
+*/
+expression_part_qasm[] { bool expect_operand = true; ENTRY_DEBUG } :
+        (options { greedy = true; } :
+            operator_qasm
+            {
+                expect_operand = true;
+            } |
+
+            // ranges (e.g., "[0:3]") and indices of anything other than a name (e.g., "(a ++ b)[0]")
+            index_qasm
+            {
+                expect_operand = false;
+            } |
+
+            { expect_operand }?
+            operand_qasm
+            {
+                expect_operand = false;
+            }
+        )+
+;
+
+/*
+  operand_qasm
+
+  Handles a single operand of an OpenQASM expression.
+*/
+operand_qasm[] { ENTRY_DEBUG } :
+        literals_qasm |
+
+        // a call or a cast
+        { perform_call_check_qasm() }?
+        call_qasm |
+
+        compound_name_qasm |
+
+        (lparen_operator_qasm expression_part_qasm rparen_operator) |
+
+        expression_block_qasm
+;
+
+/*
+  operator_qasm
+
+  Handles an OpenQASM operator.  In an expression, "measure" is an operator.
+*/
+operator_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
+        general_operators |
+
+        {
+            startElement(SOPERATOR);
+        }
+        (COLON | QASM_MEASURE)
+;
+
+/*
+  lparen_operator_qasm
+
+  Handles a left parenthesis that is an operator in OpenQASM.
+*/
+lparen_operator_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
+        {
+            startElement(SOPERATOR);
+        }
+
+        LPAREN
+;
+
+/*
+  expression_block_qasm
+
+  Handles curly braces in an OpenQASM expression.  These contain either expressions (e.g., "{0, 3, 5}")
+  or statements (e.g., "durationof({x $0;})").
+*/
+expression_block_qasm[] { CompleteElement element(this); bool isscope = perform_scope_check_qasm(); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SBLOCK);
+        }
+
+        LCURLY
+
+        {
+            while (isscope && LA(1) != RCURLY && LA(1) != antlr::Token::EOF_TYPE)
+                complete_statement_qasm();
+        }
+
+        (options { greedy = true; } :
+            expression_qasm | COMMA
+        )*
+
+        RCURLY
+;
+
+/*
+  complete_statement_qasm
+
+  Matches a complete OpenQASM statement (no stream).  Only used for statements inside of an expression.
+*/
+complete_statement_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_TOP | MODE_STATEMENT | MODE_NEST);
+
+            openqasm_statements();
+
+            if (!processed_statement)
+                expression_statement_qasm();
+
+            processed_statement = false;
+        }
+
+        TERMINATE
+;
+
+/*
+  literals_qasm
+
+  Handles various rules for literals in OpenQASM.
+*/
+literals_qasm[] { ENTRY_DEBUG } :
+        string_literal | char_literal | boolean | complex_literal | number_literal_qasm | qubit_literal_qasm
+;
+
+/*
+  number_literal_qasm
+
+  Handles number literals in OpenQASM.  Whitespace can occur before the unit (e.g., "5.5 im" or "10 ns").
+*/
+number_literal_qasm[] { LightweightElement element(this); TokenPosition tp; ENTRY_DEBUG } :
+        {
+            startElement(SLITERAL);
+
+            setTokenPosition(tp);
+        }
+
+        CONSTANTS
+
+        (options { greedy = true; } :
+            { LT(1)->getText() == "im"sv }?
+            NAME
+            {
+                tp.setType(SCOMPLEX);
+            } |
+
+            {
+                LT(1)->getText() == "dt"sv
+                || LT(1)->getText() == "ns"sv
+                || LT(1)->getText() == "us"sv
+                || LT(1)->getText() == "\302\265s"sv
+                || LT(1)->getText() == "ms"sv
+                || LT(1)->getText() == "s"sv
+            }?
+            NAME |
+
+            {
+                (LT(1)->getText() == "+"sv || LT(1)->getText() == "-"sv)
+                && next_token() == COMPLEX_NUMBER
+            }?
+            OPERATORS
+            COMPLEX_NUMBER
+            {
+                tp.setType(SCOMPLEX);
+            }
+        )*
+;
+
+/*
+  qubit_literal_qasm
+
+  Handles a hardware qubit in OpenQASM (e.g., "$0").
+*/
+qubit_literal_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
         {
             startElement(SQUBIT);
         }
 
-
         QUBITS
+;
+
+/*
+  call_qasm
+
+  Handles a call or a cast in an OpenQASM expression.
+*/
+call_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SFUNCTION_CALL);
+        }
+
+        compound_name_qasm
+        argument_list_qasm
+;
+
+/*
+  gate_call_qasm
+
+  Handles an OpenQASM gate call with optional modifiers (e.g., "ctrl @ rz(t) q1, q2").
+*/
+gate_call_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SEXPRESSION);
+
+            startElement(SFUNCTION_CALL);
+        }
+
+        (options { greedy = true; } :
+            { perform_post_name_check_qasm() == QASM_ATSIGN }?
+            modifier_qasm
+        )*
+
+        compound_name_qasm
+
+        (options { greedy = true; } :
+            argument_list_qasm
+        )*
+
+        (options { greedy = true; } :
+            index_qasm
+        )*
+
+        (options { greedy = true; } :
+            quantum_argument_list_qasm
+        )*
+;
+
+/*
+  modifier_qasm
+
+  Handles a gate modifier in OpenQASM (e.g., "ctrl(2) @").
+*/
+modifier_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SMODIFIER);
+        }
+
+        expression_qasm
+        QASM_ATSIGN
+;
+
+/*
+  argument_list_qasm
+
+  Handles a classical argument list in OpenQASM.
+*/
+argument_list_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SARGUMENT_LIST);
+        }
+
+        LPAREN
+
+        (options { greedy = true; } :
+            argument_qasm | COMMA
+        )*
+
+        RPAREN
+;
+
+/*
+  quantum_argument_list_qasm
+
+  Handles a quantum argument list in OpenQASM, which has no parentheses.
+*/
+quantum_argument_list_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SARGUMENT_LIST_QUANTUM);
+        }
+
+        argument_qasm
+
+        (options { greedy = true; } :
+            COMMA argument_qasm
+        )*
+;
+
+/*
+  argument_qasm
+
+  Handles a single classical or quantum argument in OpenQASM.
+*/
+argument_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SARGUMENT);
+        }
+
+        expression_qasm
+;
+
+/*
+  parameter_list_qasm
+
+  Handles a classical parameter list in OpenQASM.
+*/
+parameter_list_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SPARAMETER_LIST);
+        }
+
+        LPAREN
+
+        (options { greedy = true; } :
+            parameter_qasm | COMMA
+        )*
+
+        RPAREN
+;
+
+/*
+  quantum_parameter_list_qasm
+
+  Handles a quantum parameter list in OpenQASM, which has no parentheses and where commas are optional.
+*/
+quantum_parameter_list_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SPARAMETER_LIST_QUANTUM);
+        }
+
+        parameter_qasm
+
+        (options { greedy = true; } :
+            // "{" starts a block
+            { LA(1) != LCURLY }?
+            parameter_qasm |
+
+            COMMA
+        )*
+;
+
+/*
+  parameter_qasm
+
+  Handles a single classical or quantum parameter in OpenQASM.
+*/
+parameter_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SPARAMETER);
+        }
+
+        (
+            // typed parameter
+            { decl_start_qasm_token_set.member((unsigned int) LA(1)) }?
+            declaration_qasm |
+
+            // untyped parameter; do not confuse with an expression (e.g., "defcal rx(pi / 2) $0")
+            { next_token() != LPAREN && next_token() != MULTOPS && next_token() != OPERATORS }?
+            parameter_name_qasm |
+
+            expression_qasm
+        )
+;
+
+/*
+  parameter_name_qasm
+
+  Handles an untyped parameter in OpenQASM.
+*/
+parameter_name_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SDECLARATION);
+        }
+
+        (name_qasm | literals_qasm)
+;
+
+/*
+  attribute_qasm
+
+  Handles an OpenQASM annotation, which ends at the end of the line.
+*/
+attribute_qasm[] { CompleteElement element(this); int line = LT(1)->getLine(); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SATTRIBUTE);
+        }
+
+        QASM_ATSIGN
 
         {
+            startElement(SEXPRESSION);
 
+            rest_of_line_qasm(line);
         }
 ;
 
+/*
+  pragma_qasm
 
-qasm_pragma[] { ENTRY_DEBUG } :
-    {
-        
+  Handles an OpenQASM pragma, which ends at the end of the line.
+*/
+pragma_qasm[] { CompleteElement element(this); int line = 0; ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
 
-        bool exit = false;
-        while(LA(1) != EOL && LA(1) != WS_EOL && LA(1) != 1) {
-            if (LA(2) == EOL || LA(2) == WS_EOL || LA(2) == 1) {
-                exit = true;
-            }
-            startNewMode(MODE_EXPRESSION);
-            expression_part();
-            endDownToMode(MODE_EXPRESSION);
-            if (exit) {
-                break;
-            }
+            startElement(SPRAGMA_STATEMENT);
         }
 
-        endDownToMode(MODE_PRAGMA_QASM);
-        endMode(MODE_PRAGMA_QASM);
-        //endMode();
-    }
+        (options { greedy = true; } :
+            attribute_qasm
+        )*
 
+        {
+            line = LT(1)->getLine();
+        }
+
+        QASM_PRAGMA
+
+        {
+            rest_of_line_qasm(line);
+        }
 ;
+
+/*
+  rest_of_line_qasm
+
+  Marks the names and literals on the rest of the line.  The contents are not necessarily valid OpenQASM.
+*/
+rest_of_line_qasm[int line] {
+        ENTRY_DEBUG
+
+        while (LT(1)->getLine() == line && LA(1) != antlr::Token::EOF_TYPE) {
+            if (LA(1) == NAME || decl_start_qasm_token_set.member((unsigned int) LA(1)))
+                compound_name_qasm();
+            else if (literal_qasm_token_set.member((unsigned int) LA(1)))
+                literals_qasm();
+            else
+                consume();
+        }
+} :;
+
+/*
+  condition_qasm
+
+  Handles conditions contained in "if"/"while"/"switch" in OpenQASM.
+*/
+condition_qasm[] { ENTRY_DEBUG } :
+        // consume the "if" of an "else if"
+        (options { greedy = true; } :
+            IF
+        )*
+
+        condition_expression_qasm
+
+        {
+            // then part of the if statement (after the condition)
+            if (inMode(MODE_IF))
+                startNewMode(MODE_STATEMENT | MODE_NEST | MODE_THEN);
+
+            pseudo_block_qasm();
+        }
+;
+
+/*
+  condition_expression_qasm
+
+  Handles the parentheses and expression of an OpenQASM condition.
+*/
+condition_expression_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SCONDITION);
+        }
+
+        LPAREN
+
+        (options { greedy = true; } :
+            expression_qasm
+        )*
+
+        RPAREN
+;
+
+/*
+  pseudo_block_qasm
+
+  Starts a pseudo block when the body of an OpenQASM statement is not in curly braces.
+*/
+pseudo_block_qasm[] {
+        ENTRY_DEBUG
+
+        if (LA(1) != LCURLY) {
+            startNoSkipElement(SPSEUDO_BLOCK);
+            startNoSkipElement(SCONTENT);
+        }
+} :;
+
+/*
+  for_control_qasm
+
+  Handles everything between "for" and the body of an OpenQASM for-loop.
+*/
+for_control_qasm[] { ENTRY_DEBUG } :
+        control_qasm
+
+        {
+            pseudo_block_qasm();
+        }
+;
+
+/*
+  control_qasm
+
+  Handles the control portion of an OpenQASM for-loop, which has no parentheses.
+*/
+control_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SCONTROL);
+        }
+
+        control_initialization_qasm
+        range_in_qasm
+;
+
+/*
+  control_initialization_qasm
+
+  Handles the declaration in the control portion of an OpenQASM for-loop.
+*/
+control_initialization_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SCONTROL_INITIALIZATION);
+        }
+
+        declaration_qasm
+;
+
+/*
+  range_in_qasm
+
+  Handles an OpenQASM "in" expression using the range tag.
+*/
+range_in_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SRANGE_IN);
+        }
+
+        QASM_IN
+        expression_qasm
+;
+
+/*
+  case_qasm
+
+  Handles the expressions of an OpenQASM "case".
+*/
+case_qasm[] { ENTRY_DEBUG } :
+        expression_qasm
+
+        (options { greedy = true; } :
+            COMMA expression_qasm
+        )*
+;
+
+/*
+  optional_expression_qasm
+
+  Handles statements that can contain an expression in OpenQASM (e.g., "return").
+*/
+optional_expression_qasm[] { ENTRY_DEBUG } :
+        (options { greedy = true; } :
+            expression_qasm
+        )*
+;
+
+/*
+  optional_quantum_arguments_qasm
+
+  Handles statements that can contain quantum arguments in OpenQASM (e.g., "barrier").
+*/
+optional_quantum_arguments_qasm[] { ENTRY_DEBUG } :
+        (options { greedy = true; } :
+            quantum_argument_list_qasm
+        )*
+;
+
+/*
+  duration_qasm
+
+  Handles statements that can contain a duration in OpenQASM, followed by any quantum arguments (e.g., "delay").
+*/
+duration_qasm[] { ENTRY_DEBUG } :
+        (options { greedy = true; } :
+            index_qasm
+        )*
+
+        (options { greedy = true; } :
+            // "box [s] {" starts a block
+            { LA(1) != LCURLY }?
+            quantum_argument_list_qasm
+        )*
+;
+
+/*
+  measure_qasm
+
+  Handles an OpenQASM measure statement with an optional target (e.g., "measure a -> b;").
+*/
+measure_qasm[] { ENTRY_DEBUG } :
+        expression_qasm
+
+        (options { greedy = true; } :
+            QASM_ARROW compound_name_qasm
+        )*
+;
+
+/*
+  gate_header_qasm
+
+  Handles everything between "gate"/"defcal" and the block in OpenQASM.
+*/
+gate_header_qasm[] { ENTRY_DEBUG } :
+        (name_qasm | keyword_name_qasm)
+
+        (options { greedy = true; } :
+            parameter_list_qasm
+        )*
+
+        (options { greedy = true; } :
+            // "{" starts a block
+            { LA(1) != LCURLY }?
+            quantum_parameter_list_qasm
+        )*
+
+        (options { greedy = true; } :
+            return_type_qasm
+        )*
+;
+
+/*
+  function_header_qasm
+
+  Handles the name, parameter list, and optional return type of an OpenQASM function.
+*/
+function_header_qasm[] { ENTRY_DEBUG } :
+        name_qasm
+        parameter_list_qasm
+
+        (options { greedy = true; } :
+            return_type_qasm
+        )*
+;
+
+/*
+  function_declaration_qasm
+
+  Handles an OpenQASM function declaration.  Only occurs in an "extern".
+*/
+function_declaration_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_LOCAL);
+
+            startElement(SFUNCTION_DECLARATION);
+        }
+
+        function_header_qasm
+;
+
+/*
+  extern_qasm
+
+  Handles the contents of an OpenQASM "extern", which is either a declaration or a function declaration.
+*/
+extern_qasm[] { ENTRY_DEBUG } :
+        { decl_start_qasm_token_set.member((unsigned int) LA(1)) }?
+        declaration_qasm |
+
+        function_declaration_qasm
+;
+
+/*
+  perform_post_attribute_check_qasm
+
+  Checks for the token that follows any OpenQASM attributes.
+*/
+perform_post_attribute_check_qasm[] returns [int token] {
+        int start = mark();
+        guessing++;
+
+        try {
+            while (LA(1) == QASM_ATSIGN) {
+                int line = LT(1)->getLine();
+
+                while (LT(1)->getLine() == line && LA(1) != antlr::Token::EOF_TYPE)
+                    consume();
+            }
+        }
+        catch (...) {}
+
+        token = LA(1);
+
+        guessing--;
+        rewind(start);
+
+        ENTRY_DEBUG
+} :;
+
+/*
+  perform_post_name_check_qasm
+
+  Checks for the token that follows an OpenQASM name and any indices and arguments.
+*/
+perform_post_name_check_qasm[] returns [int token] {
+        token = antlr::Token::EOF_TYPE;
+        int start = mark();
+        guessing++;
+
+        try {
+            // name
+            consume();
+
+            while (LA(1) == LBRACKET)
+                bracket_pair();
+
+            if (LA(1) == LPAREN)
+                paren_pair();
+
+            while (LA(1) == LBRACKET)
+                bracket_pair();
+
+            token = LA(1);
+        }
+        catch (...) {}
+
+        guessing--;
+        rewind(start);
+
+        ENTRY_DEBUG
+} :;
+
+/*
+  perform_gate_call_check_qasm
+
+  Checks if a name starts an OpenQASM gate call.  A gate call has either a modifier or a quantum argument list.
+*/
+perform_gate_call_check_qasm[] returns [bool isgate] {
+        isgate = false;
+
+        if (LA(1) == NAME) {
+            int token = perform_post_name_check_qasm();
+
+            isgate = token == NAME || token == QUBITS || token == QASM_ATSIGN;
+        }
+
+        ENTRY_DEBUG
+} :;
+
+/*
+  perform_call_check_qasm
+
+  Checks if a name (or a type) with any indices is followed by a left parenthesis in OpenQASM.
+*/
+perform_call_check_qasm[] returns [bool iscall] {
+        iscall = false;
+        int start = mark();
+        guessing++;
+
+        try {
+            // name
+            consume();
+
+            while (LA(1) == LBRACKET)
+                bracket_pair();
+
+            iscall = LA(1) == LPAREN;
+        }
+        catch (...) {}
+
+        guessing--;
+        rewind(start);
+
+        ENTRY_DEBUG
+} :;
+
+/*
+  perform_scope_check_qasm
+
+  Checks if curly braces in an OpenQASM expression contain statements.
+*/
+perform_scope_check_qasm[] returns [bool isscope] {
+        isscope = false;
+        int start = mark();
+        guessing++;
+
+        try {
+            int depth = 0;
+
+            while (LA(1) != antlr::Token::EOF_TYPE) {
+                if (LA(1) == LCURLY)
+                    ++depth;
+                else if (LA(1) == RCURLY && --depth == 0)
+                    break;
+                else if (LA(1) == TERMINATE) {
+                    isscope = true;
+                    break;
+                }
+
+                consume();
+            }
+        }
+        catch (...) {}
+
+        guessing--;
+        rewind(start);
+
+        ENTRY_DEBUG
+} :;

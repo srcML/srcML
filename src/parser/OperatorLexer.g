@@ -203,8 +203,8 @@ OPERATORS options { testLiterals = true; } {
           '>' ('*')?
     )? |
 
-    // *, *=, ** (Python/JavaScript), **= (Python/JavaScript)
-    '*' ({ inLanguage(LANGUAGE_PYTHON) || inLanguage(LANGUAGE_JAVASCRIPT) }? '*')? ('=')? |
+    // *, *=, ** (Python/JavaScript/OpenQASM), **= (Python/JavaScript/OpenQASM)
+    '*' ({ inLanguage(LANGUAGE_PYTHON) || inLanguage(LANGUAGE_JAVASCRIPT) || inLanguage(LANGUAGE_OPENQASM) }? '*')? ('=')? |
 
     '%' ('=')? |
     '^' ('=')? |

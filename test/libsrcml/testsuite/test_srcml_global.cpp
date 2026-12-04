@@ -110,7 +110,7 @@ int main(int, char* argv[]) {
     */
 
     {
-        dassert(srcml_get_language_list_size(), 8);
+        dassert(srcml_get_language_list_size(), 9);
     }
 
     /*

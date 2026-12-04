@@ -433,7 +433,6 @@ tokens {
     CMAKE_ZIP_LISTS;
 
     // OpenQASM
-    LITERAL_QUBIT;
     QASM_BARRIER;
     QASM_BOX;
     QASM_CALIBRATION;
@@ -453,25 +452,25 @@ tokens {
     QASM_VERSION;
 
     QASM_ARROW;
-    QASM_MODIFIER;
+    QASM_ATSIGN;
 
-    QASM_QUBIT_TYPE;
-    QASM_QREG_TYPE;
-    QASM_INT_TYPE;
-    QASM_UNIT_TYPE;
-    QASM_FLOAT_TYPE;
-    QASM_BIT_TYPE;
-    QASM_CREG_TYPE;
-    QASM_BOOL_TYPE;
-    QASM_ANGLE_TYPE;
-    QASM_COMPLEX_TYPE;
-    QASM_DURATION_TYPE;
-    QASM_ARRAY_TYPE;
-    QASM_STRETCH_TYPE;
-    QASM_WAVEFORM_TYPE;
-    QASM_PORT_TYPE;
-    QASM_FRAME_TYPE;
-    QASM_LET_TYPE;
+    QASM_QUBIT;
+    QASM_QREG;
+    QASM_INT;
+    QASM_UINT;
+    QASM_FLOAT;
+    QASM_BIT;
+    QASM_CREG;
+    QASM_BOOL;
+    QASM_ANGLE;
+    QASM_COMPLEX;
+    QASM_DURATION;
+    QASM_ARRAY;
+    QASM_STRETCH;
+    QASM_WAVEFORM;
+    QASM_PORT;
+    QASM_FRAME;
+    QASM_LET;
 
     QASM_CONST;
     QASM_INPUT;
@@ -1234,25 +1233,25 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
         { "false"        , LITERAL_FALSE      , LANGUAGE_OPENQASM },
 
         { "->"           , QASM_ARROW         , LANGUAGE_OPENQASM },
-        { "@"            , QASM_MODIFIER      , LANGUAGE_OPENQASM },
+        { "@"            , QASM_ATSIGN        , LANGUAGE_OPENQASM },
 
-        { "qubit"        , QASM_QUBIT_TYPE    , LANGUAGE_OPENQASM },
-        { "qreg"         , QASM_QREG_TYPE     , LANGUAGE_OPENQASM },
-        { "int"          , QASM_INT_TYPE      , LANGUAGE_OPENQASM },
-        { "uint"         , QASM_UNIT_TYPE     , LANGUAGE_OPENQASM },
-        { "float"        , QASM_FLOAT_TYPE    , LANGUAGE_OPENQASM },
-        { "bit"          , QASM_BIT_TYPE      , LANGUAGE_OPENQASM },
-        { "creg"         , QASM_CREG_TYPE     , LANGUAGE_OPENQASM },
-        { "bool"         , QASM_BOOL_TYPE     , LANGUAGE_OPENQASM },
-        { "angle"        , QASM_ANGLE_TYPE    , LANGUAGE_OPENQASM },
-        { "complex"      , QASM_COMPLEX_TYPE  , LANGUAGE_OPENQASM },
-        { "duration"     , QASM_DURATION_TYPE , LANGUAGE_OPENQASM },
-        { "array"        , QASM_ARRAY_TYPE    , LANGUAGE_OPENQASM },
-        { "stretch"      , QASM_STRETCH_TYPE  , LANGUAGE_OPENQASM },
-        { "waveform"     , QASM_WAVEFORM_TYPE , LANGUAGE_OPENQASM },
-        { "port"         , QASM_PORT_TYPE     , LANGUAGE_OPENQASM },
-        { "frame"        , QASM_FRAME_TYPE    , LANGUAGE_OPENQASM },
-        { "let"          , QASM_LET_TYPE      , LANGUAGE_OPENQASM },
+        { "qubit"        , QASM_QUBIT         , LANGUAGE_OPENQASM },
+        { "qreg"         , QASM_QREG          , LANGUAGE_OPENQASM },
+        { "int"          , QASM_INT           , LANGUAGE_OPENQASM },
+        { "uint"         , QASM_UINT          , LANGUAGE_OPENQASM },
+        { "float"        , QASM_FLOAT         , LANGUAGE_OPENQASM },
+        { "bit"          , QASM_BIT           , LANGUAGE_OPENQASM },
+        { "creg"         , QASM_CREG          , LANGUAGE_OPENQASM },
+        { "bool"         , QASM_BOOL          , LANGUAGE_OPENQASM },
+        { "angle"        , QASM_ANGLE         , LANGUAGE_OPENQASM },
+        { "complex"      , QASM_COMPLEX       , LANGUAGE_OPENQASM },
+        { "duration"     , QASM_DURATION      , LANGUAGE_OPENQASM },
+        { "array"        , QASM_ARRAY         , LANGUAGE_OPENQASM },
+        { "stretch"      , QASM_STRETCH       , LANGUAGE_OPENQASM },
+        { "waveform"     , QASM_WAVEFORM      , LANGUAGE_OPENQASM },
+        { "port"         , QASM_PORT          , LANGUAGE_OPENQASM },
+        { "frame"        , QASM_FRAME         , LANGUAGE_OPENQASM },
+        { "let"          , QASM_LET           , LANGUAGE_OPENQASM },
         
         { "const"        , QASM_CONST         , LANGUAGE_OPENQASM },
         { "input"        , QASM_INPUT         , LANGUAGE_OPENQASM },

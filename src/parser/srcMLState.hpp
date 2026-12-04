@@ -26,7 +26,7 @@
 class ModeSet {
 public:
     /** number of 64-bit words, for up to 192 modes */
-    static constexpr int WORDS = 4;
+    static constexpr int WORDS = 3;
 
     constexpr ModeSet() = default;
 
