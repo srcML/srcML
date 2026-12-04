@@ -11,6 +11,9 @@
 
 header "pre_include_hpp" {
     #include <array>
+    #if defined(__ARM_NEON)
+    #include <arm_neon.h>
+    #endif
 }
 
 header "pre_include_cpp" {
@@ -131,7 +134,7 @@ public:
     }
 
     // characters of COMMENT_TEXT without any special processing
-    static bool isPlainCharacter(int c) {
+    static const std::array<bool, 256>& plainTable() {
         static const auto plain = [] {
             std::array<bool, 256> plain{};
             for (int c : { ' ', '!', '#', '$', '%', '&', '(', '*', '+', ',', '-', '.', '<', '=', '|' })
@@ -148,7 +151,50 @@ public:
                 plain[c] = true;
             return plain;
         }();
-        return c >= 0 && c <= 0xFF && plain[c];
+        return plain;
+    }
+
+    static bool isPlainCharacter(int c) {
+        return c >= 0 && c <= 0xFF && plainTable()[c];
+    }
+
+    // the number of plain characters at the start of the characters, 16 at a time with NEON
+    static unsigned int plainLength(const unsigned char* chars, unsigned int available) {
+
+        unsigned int n = 0;
+#if defined(__ARM_NEON)
+        // the plain characters before 0x80 as bytes, for table lookups
+        static const auto table = [] {
+            std::array<unsigned char, 128> table{};
+            for (int c = 0; c < 128; ++c)
+                table[c] = plainTable()[c] ? 0xFF : 0;
+            return table;
+        }();
+        if (available >= 16) {
+            const uint8x16x4_t low = vld1q_u8_x4(table.data());
+            const uint8x16x4_t high = vld1q_u8_x4(table.data() + 64);
+            const uint8x16_t offset = vdupq_n_u8(64);
+            const uint8x16_t ascii = vdupq_n_u8(0x7F);
+            while (n + 16 <= available) {
+                const uint8x16_t c = vld1q_u8(chars + n);
+
+                // a lookup past its table is 0, and characters after 0x7F are plain
+                const uint8x16_t plain = vorrq_u8(vorrq_u8(vqtbl4q_u8(low, c), vqtbl4q_u8(high, vsubq_u8(c, offset))),
+                                                  vcgtq_u8(c, ascii));
+
+                // 4 bits for each character that is not plain
+                const uint64_t other = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vmvnq_u8(plain)), 4)), 0);
+                if (other)
+                    return n + static_cast<unsigned int>(__builtin_ctzll(other) / 4);
+
+                n += 16;
+            }
+        }
+#endif
+        while (n < available && plainTable()[chars[n]])
+            ++n;
+
+        return n;
     }
 
     // Consume buffered spans without growing lookahead to the size of a long comment/string.
@@ -157,9 +203,7 @@ public:
         do {
             const unsigned int available = input.entries();
             const unsigned char* chars = input.data();
-            unsigned int n = 0;
-            while (n < available && isPlainCharacter(chars[n]))
-                ++n;
+            const unsigned int n = plainLength(chars, available);
             if (n == 0)
                 break;
 
