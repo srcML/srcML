@@ -854,7 +854,14 @@ public:
     int cpp_ifcount = 0;
     bool isdestructor = false;
     const OPTION_TYPE parser_options = 0;
-    std::array<std::string, 2> namestack;
+    std::array<antlr::RefToken, 2> namestack;
+
+    std::string_view namestack_text(int i) const {
+        if (!namestack[i])
+            return std::string_view();
+
+        return namestack[i]->getText();
+    }
     int ifcount = 0;
 #ifdef ENTRY_DEBUG
     int ruledepth = 0;
@@ -1380,9 +1387,9 @@ public:
                 && !destructor
                 && type_count == specifiers + attributes
                 && (
-                    (inMode(MODE_ACCESS_REGION) && !class_namestack.empty() && class_namestack.top() == namestack[0])
+                    (inMode(MODE_ACCESS_REGION) && !class_namestack.empty() && class_namestack.top() == namestack_text(0))
                     || (inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
-                    || (namestack[0] != "" && namestack[0] == namestack[1])
+                    || (namestack_text(0) != "" && namestack_text(0) == namestack_text(1))
                 );
 
             // the name of a function pointer, e.g., "(*f)(int)", is part of the type
@@ -2028,7 +2035,7 @@ public:
                     && (
                         inPrevMode(MODE_CLASS)
                         || specifiers > 0
-                        || (namestack[0] != "" && namestack[0] == namestack[1])
+                        || (namestack_text(0) != "" && namestack_text(0) == namestack_text(1))
                     );
 
                 if (LA(1) == LPAREN && (nonattributes > 0 || isoperator || ismain || destructor || constructor)) {
@@ -13515,7 +13522,7 @@ pattern_check_core[
                     (
                         inMode(MODE_ACCESS_REGION)
                         && !class_namestack.empty()
-                        && class_namestack.top() == namestack[0]
+                        && class_namestack.top() == namestack_text(0)
                     )
 
                     || (inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
@@ -13541,8 +13548,8 @@ pattern_check_core[
                     // outside of a class definition in C++, but with a properly prefixed name
                     || (
                         inLanguage(LANGUAGE_CXX_FAMILY)
-                        && namestack[0] != ""
-                        && namestack[0] == namestack[1]
+                        && namestack_text(0) != ""
+                        && namestack_text(0) == namestack_text(1)
                     )
                 )
             ]
@@ -15490,7 +15497,7 @@ compound_name_keyword[bool& iscompound] { ENTRY_DEBUG } :
 
   Handles a compound name (C++ and Python).
 */
-compound_name_cpp[bool& iscompound] { namestack.fill(""); bool iscolon = false; ENTRY_DEBUG } :
+compound_name_cpp[bool& iscompound] { namestack.fill(nullptr); bool iscolon = false; ENTRY_DEBUG } :
         (options { greedy = true; } :
             { !in_template_param }?
             typename_keyword
@@ -15573,7 +15580,7 @@ catch[antlr::RecognitionException&] {}
 
   Handles a compound name (C#).
 */
-compound_name_csharp[bool& iscompound] { namestack.fill(""); ENTRY_DEBUG } :
+compound_name_csharp[bool& iscompound] { namestack.fill(nullptr); ENTRY_DEBUG } :
         (modifiers_csharp)*
 
         (
@@ -15756,7 +15763,7 @@ keyword_name[] { CompleteElement element(this); TokenPosition tp; bool iscompoun
 
   Handles a compound name (C++).
 */
-keyword_name_inner[bool& iscompound] { namestack.fill(""); ENTRY_DEBUG } :
+keyword_name_inner[bool& iscompound] { namestack.fill(nullptr); ENTRY_DEBUG } :
         // Commented-out code: (options { greedy = true; } : dcolon)*
         // Commented-out code: (DESTOP set_bool[isdestructor] { iscompound = true; })*
 
@@ -16103,13 +16110,13 @@ push_namestack[bool push = true] {
             return;
 
         namestack[1] = std::move(namestack[0]);
-        namestack[0] = LT(1)->getText();
+        namestack[0] = LT(1);
 } :;
 
 /*
   identifier_stack
 */
-identifier_stack[decltype(namestack)& s] { s[1] = std::move(s[0]); s[0] = LT(1)->getText(); ENTRY_DEBUG } :
+identifier_stack[decltype(namestack)& s] { s[1] = std::move(s[0]); s[0] = LT(1); ENTRY_DEBUG } :
         identifier
 ;
 
@@ -21837,7 +21844,7 @@ restorenamestack[decltype(namestack)& namestack_save] {
   Used to clear the namestack.
 */
 clearnamestack[] {
-        namestack.fill("");
+        namestack.fill(nullptr);
         ENTRY_DEBUG
 } :;
 
