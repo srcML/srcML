@@ -21,6 +21,7 @@
 #include <string_view>
 #include <iconv.h>
 #include <memory>
+#include <climits>
 
 namespace sha1 {
     class SHA1;
@@ -117,11 +118,41 @@ private:
     bool hashneeded = false;
     std::optional<std::string>& hash;
 
+    int loc = 0;
+
+    bool questionKnown = false;
+
+    size_t questionEnd = 0;
+
+public:
+    int questionLine = INT_MAX;
+
+private:
+
+    int lastchar = 0;
+
+
     /** hash encoder */
     std::unique_ptr<sha1::SHA1> ctx;
 
     /** raw character buffer */
     std::vector<char> raw;
+
+    /** input in memory, which is read in place instead of copied into raw, unless a conversion changes it */
+    const char* memory = nullptr;
+    size_t memorysize = 0;
+
+    /** the raw characters, from the input in memory or from the raw buffer */
+    const char* rawData() const { return memory ? memory : raw.data(); }
+    size_t rawSize() const { return memory ? memorysize : raw.size(); }
+
+    /** copy the input in memory into the raw buffer, for a conversion that changes it */
+    void ownRaw() {
+        if (!memory)
+            return;
+        raw.assign(memory, memory + memorysize);
+        memory = nullptr;
+    }
 
     /** raw characters that were not converted due to an incomplete multibyte sequence */
     size_t inbytesleft = 0;
@@ -140,6 +171,12 @@ private:
 
     /** whether the encoding conversion is trivial (i.e., not needed) */
     bool trivial = false;
+
+    /** whether the queue has been checked for being the characters of the source in memory */
+    bool sourceChecked = false;
+
+    /** whether all of the input in memory was checked and has no carriage return, so filling skips searching for one */
+    bool noCR = false;
 
     /** whether the encoding was detected from the data, and so may still be corrected */
     bool detected = false;

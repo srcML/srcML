@@ -11,6 +11,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cstdint>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include <sha1utilities.hpp>
 #include <iostream>
 #include <fcntl.h>
@@ -31,6 +35,24 @@
 using namespace ::std::literals::string_view_literals;
 
 namespace {
+
+    // the number of newlines in the characters, 16 at a time with NEON, for the lines of code
+    std::size_t countNewlines(const unsigned char* first, const unsigned char* last) {
+
+        std::size_t count = 0;
+#if defined(__ARM_NEON)
+        const uint8x16_t newline = vdupq_n_u8('\n');
+        while (last - first >= 16) {
+
+            // each lane counts up to 255 newlines before it is added to the count
+            uint8x16_t lanes = vdupq_n_u8(0);
+            for (int i = 0; i < 255 && last - first >= 16; ++i, first += 16)
+                lanes = vsubq_u8(lanes, vceqq_u8(vld1q_u8(first), newline));
+            count += vaddlvq_u8(lanes);
+        }
+#endif
+        return count + static_cast<std::size_t>(std::count(first, last, '\n'));
+    }
 
     // indicates if the two given encodings are basically the same,
     // with a trivial encoding process
@@ -77,7 +99,7 @@ namespace {
     // ASCII characters, which is nearly all of any source code, are stored with NUL bytes
     // for their high-order bytes, so which positions those NUL bytes fall in gives
     // both the width of a character and the byte order
-    std::string_view wideEncoding(const std::vector<char>& buffer) {
+    std::string_view wideEncoding(std::string_view buffer) {
 
         // there has to be at least a full group of four bytes for the positions
         // of the NUL bytes within it to mean anything
@@ -126,10 +148,20 @@ namespace {
     // sequence is valid ISO-8859-1, so it is only ever a fallback for what is not UTF-8
     // continued indicates that the data may start inside a multibyte sequence whose
     // lead byte was in the data read before it
-    bool validUTF8(const std::vector<char>& buffer, bool continued = false) {
+    // question, when given, is the offset just past the last "?" of valid data, at most 8 past it, or 0 for none
+    // cr, when given, is whether the data has a carriage return, so filling the queue can skip searching for one
+    bool validUTF8(std::string_view buffer, bool continued = false, size_t* question = nullptr, bool* nul = nullptr,
+                   bool* cr = nullptr) {
 
         const unsigned char* pc = reinterpret_cast<const unsigned char*>(buffer.data());
         const unsigned char* last = pc + buffer.size();
+        const unsigned char* lastQuestion = pc;
+
+        // whether a NUL byte was seen, which only an ASCII byte can be
+        bool sawNul = false;
+
+        // whether a carriage return was seen, which only an ASCII byte can be
+        bool sawCR = false;
 
         // at most three continuation bytes can belong to a sequence that started earlier
         if (continued)
@@ -138,8 +170,56 @@ namespace {
 
         while (pc < last) {
 
+#if defined(__ARM_NEON)
+            // ASCII, 16 bytes at a time with NEON, where the position just past the last "?" is exact
+            const uint8x16_t qmark = vdupq_n_u8('?');
+            uint8x16_t smallest = vdupq_n_u8(0xFF);
+            const uint8x16_t carriage = vdupq_n_u8('\r');
+            uint8x16_t returns = vdupq_n_u8(0);
+            while (last - pc >= 16) {
+                const uint8x16_t c = vld1q_u8(pc);
+                if (vmaxvq_u8(c) >= 0x80)
+                    break;
+                smallest = vminq_u8(smallest, c);
+                returns = vorrq_u8(returns, vceqq_u8(c, carriage));
+
+                // 4 bits for each character that is a "?"
+                const std::uint64_t found = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vceqq_u8(c, qmark)), 4)), 0);
+                if (found)
+                    lastQuestion = pc + (63 - __builtin_clzll(found)) / 4 + 1;
+
+                pc += 16;
+            }
+            sawNul |= vminvq_u8(smallest) == 0;
+            sawCR |= vmaxvq_u8(returns) != 0;
+#endif
+
+            // ASCII, eight bytes at a time, as nearly all source code is ASCII
+            while (last - pc >= 8) {
+                std::uint64_t word;
+                memcpy(&word, pc, sizeof(word));
+                if (word & 0x8080808080808080ULL)
+                    break;
+                sawNul |= ((word - 0x0101010101010101ULL) & ~word & 0x8080808080808080ULL) != 0;
+                const std::uint64_t returns = word ^ 0x0D0D0D0D0D0D0D0DULL;
+                sawCR |= ((returns - 0x0101010101010101ULL) & ~returns & 0x8080808080808080ULL) != 0;
+
+                // a "?" in the word, as a byte of the word that is 0 after an exclusive or with "?"
+                const std::uint64_t other = word ^ 0x3F3F3F3F3F3F3F3FULL;
+                if ((other - 0x0101010101010101ULL) & ~other & 0x8080808080808080ULL)
+                    lastQuestion = pc + 8;
+
+                pc += 8;
+            }
+            if (pc == last)
+                break;
+
             // ASCII, i.e., a single-byte sequence
             if (*pc < 0x80) {
+                if (*pc == '?')
+                    lastQuestion = pc + 1;
+                sawNul |= *pc == '\0';
+                sawCR |= *pc == '\r';
                 ++pc;
                 continue;
             }
@@ -159,8 +239,15 @@ namespace {
 
             // a sequence cut off by the end of the buffer is not an error,
             // as the rest of it is in the data read next
-            if (last - pc <= following)
+            if (last - pc <= following) {
+                if (question)
+                    *question = static_cast<size_t>(lastQuestion - reinterpret_cast<const unsigned char*>(buffer.data()));
+                if (nul)
+                    *nul = sawNul;
+                if (cr)
+                    *cr = sawCR;
                 return true;
+            }
 
             for (int i = 1; i <= following; ++i)
                 if ((pc[i] & 0xC0) != 0x80)
@@ -176,6 +263,12 @@ namespace {
             pc += following + 1;
         }
 
+        if (question)
+            *question = static_cast<size_t>(lastQuestion - reinterpret_cast<const unsigned char*>(buffer.data()));
+        if (nul)
+            *nul = sawNul;
+        if (cr)
+            *cr = sawCR;
         return true;
     }
 
@@ -282,10 +375,10 @@ UTF8CharBuffer::UTF8CharBuffer(const char* c_buffer, size_t buffer_size, const c
     sio.read_callback = 0;
     sio.close_callback = 0;
 
-    // copy the data from the user parameter
-    // would be nice to use directly, but would have to verify it is not deallocated after constructor call
-    raw.insert(raw.begin(), c_buffer, c_buffer + buffer_size);
-    insize = raw.size();
+    // the data of the user parameter is read in place, as it is parsed before the call that created this returns
+    memory = c_buffer;
+    memorysize = buffer_size;
+    insize = buffer_size;
 
     // since we already have all the data, need to hash and perform encoding
     insize = readChars();
@@ -378,6 +471,17 @@ bool UTF8CharBuffer::setEncoding(std::string_view name) {
     // a copy, as the name may be a view of the current encoding
     std::string next(name);
 
+    // UTF-8 is used directly, so it needs no converter, whose opening and closing for each file serializes the
+    // threads on a lock of iconv
+    if (next == "UTF-8"sv) {
+        if (ic)
+            iconv_close(ic);
+        ic = nullptr;
+        encoding = std::move(next);
+        trivial = true;
+        return true;
+    }
+
     // keep any current converter until the new one is known to work
     iconv_t nic = iconv_open("UTF-8", next.data());
     if (nic == (iconv_t) -1) {
@@ -454,7 +558,7 @@ size_t UTF8CharBuffer::readChars() {
 
     // hash only the read data, not the inbytesleft (from previous call)
     if (hashneeded) {
-        ctx->processBytes(raw.data() + inbytesleft, raw.size() - inbytesleft);
+        ctx->processBytes(rawData() + inbytesleft, rawSize() - inbytesleft);
     }
 
     // assume nothing to skip over
@@ -466,12 +570,12 @@ size_t UTF8CharBuffer::readChars() {
         // treat unsigned int field as just 4 bytes regardless of endianness
         // with 0 for any missing data
         union { unsigned char d[4]; uint32_t i; } data = { { 0, 0, 0, 0 } };
-        for (size_t i = 0; i < 4 && i < raw.size(); ++i)
-            data.d[i] = static_cast<unsigned char>(raw[i]);
+        for (size_t i = 0; i < 4 && i < rawSize(); ++i)
+            data.d[i] = static_cast<unsigned char>(rawData()[i]);
 
         // check for a BOM
         for (const auto& bom : boms) {
-            if (raw.size() < bom.size || (data.i & bom.mask) != bom.value)
+            if (rawSize() < bom.size || (data.i & bom.mask) != bom.value)
                 continue;
 
             // the BOM is not part of the source, so it is skipped
@@ -491,15 +595,27 @@ size_t UTF8CharBuffer::readChars() {
         // this is a detection over the first read only, so it may be corrected below
         if (encoding.empty()) {
 
-            // UTF-16 and UTF-32 are only missing a BOM, and are found from the data layout
-            encoding = wideEncoding(raw);
+            // only UTF-8 can be identified from the data, other than UTF-16 and UTF-32, so it is a guess that later
+            // data may correct, while the ISO-8859-1 fallback is never corrected, as it accepts any byte sequence at
+            // all, where the check also finds any NUL byte, without which the data is neither UTF-16 nor UTF-32
+            const size_t lastQuestionEnd = questionEnd;
+            bool nul = true;
+            bool cr = true;
+            detected = validUTF8(std::string_view(rawData(), rawSize()), false, memory ? &questionEnd : nullptr, &nul, &cr);
+            noCR = memory && detected && !cr;
+            questionKnown = memory && detected;
+            encoding = detected ? "UTF-8"sv : "ISO-8859-1"sv;
 
-            // of the rest, only UTF-8 can be identified from the data, so it is a guess
-            // that later data may correct, while the ISO-8859-1 fallback is never
-            // corrected, as it accepts any byte sequence at all
-            if (encoding.empty()) {
-                detected = validUTF8(raw);
-                encoding = detected ? "UTF-8"sv : "ISO-8859-1"sv;
+            // UTF-16 and UTF-32 are only missing a BOM, and are found from the data layout
+            if (!detected || nul) {
+                const std::string_view wide = wideEncoding(std::string_view(rawData(), rawSize()));
+                if (!wide.empty()) {
+                    encoding = wide;
+                    detected = false;
+                    questionKnown = false;
+                    questionEnd = lastQuestionEnd;
+                    noCR = false;
+                }
             }
         }
 
@@ -510,6 +626,7 @@ size_t UTF8CharBuffer::readChars() {
         // a trivial conversion skips over a BOM in the raw data, but any other converts
         // all of the raw data, so the BOM has to be removed from it
         if (!trivial && pos) {
+            ownRaw();
             raw.erase(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(pos));
             pos = 0;
         }
@@ -522,7 +639,8 @@ size_t UTF8CharBuffer::readChars() {
     // the first data read of a detected encoding was already checked by the detection
     // above, and any data after the first may start inside a multibyte sequence that
     // the data before it started
-    if (trivial && !(firstData && detected) && !validUTF8(raw, !firstData)) {
+    if (trivial && !(firstData && detected)
+        && !validUTF8(std::string_view(rawData(), rawSize()), !firstData, memory && firstData ? &questionEnd : nullptr)) {
 
         // a detected encoding is only a guess based on the data read so far,
         // so data that is not valid means the guess was wrong
@@ -538,8 +656,17 @@ size_t UTF8CharBuffer::readChars() {
         }
     }
 
+    // all the input in memory was checked, so where its last "?" is, is known
+    if (trivial && memory && firstData && !detected)
+        questionKnown = true;
+    if (questionKnown && questionEnd == 0)
+        questionLine = 0;
+
     // for non-trivial conversions, convert from raw to cooked
     if (!trivial) {
+
+        // the conversion changes the raw characters
+        ownRaw();
 
         // raw input characters
         // after call to iconv(), linbuf will point to start of any
@@ -605,7 +732,7 @@ size_t UTF8CharBuffer::readChars() {
         }
     }
 
-    return trivial ? raw.size() : cooked.size();
+    return trivial ? rawSize() : cooked.size();
 }
 
 /**
@@ -622,7 +749,7 @@ void UTF8CharBuffer::fill(unsigned int amount) {
 
     // characters already decoded, with the same processing as getChar(),
     // added in runs up to the next carriage return
-    const unsigned char* data = reinterpret_cast<const unsigned char*>((trivial ? raw : cooked).data());
+    const unsigned char* data = reinterpret_cast<const unsigned char*>(trivial ? rawData() : cooked.data());
     const size_t end = std::min(insize, pos + 16384);
     while (pos < end) {
 
@@ -636,15 +763,36 @@ void UTF8CharBuffer::fill(unsigned int amount) {
         }
 
         // run of characters without a carriage return
-        const void* cr = memchr(data + pos, '\r', end - pos);
+        const void* cr = noCR && trivial ? nullptr : memchr(data + pos, '\r', end - pos);
         const size_t runEnd = cr ? static_cast<size_t>(static_cast<const unsigned char*>(cr) - data) : end;
+
+        // the line of the last "?", at most, when the characters reach it
+        if (questionLine == INT_MAX && questionKnown && runEnd >= questionEnd) {
+            const size_t upto = std::max(pos, questionEnd);
+            questionLine = loc + static_cast<int>(std::count(data + pos, data + upto, '\n')) + 1;
+        }
+
+        // the queue is the characters of the source in memory until a carriage return is converted, so tokens can
+        // keep their text in the source, which the parsing request keeps until the unit is output
         if (runEnd > pos) {
+            const size_t queued = queue.position(queue.entries());
+            if (!sourceChecked) {
+                sourceChecked = true;
+                if (memory && trivial && pos >= queued && queue.entries() == queued
+                    && std::memcmp(queue.data(), data + pos - queued, queued) == 0)
+                    source = data + pos - queued;
+            } else if (source && source + queued != data + pos) {
+                source = nullptr;
+            }
             queue.append(data + pos, data + runEnd);
+            loc += static_cast<int>(countNewlines(data + pos, data + runEnd));
+            lastchar = data[runEnd - 1];
             pos = runEnd;
         }
 
         // convert carriage returns to a line feed
         if (cr && pos < end) {
+            source = nullptr;
             ++pos;
             lastcr = true;
             queue.append('\n');
@@ -679,7 +827,7 @@ int UTF8CharBuffer::getChar() {
 
     // read the next char either from the current input buffer (for a trivial, no-iconv needed)
     // or from the iconv'ed output buffer
-    unsigned char c = static_cast<unsigned char>((trivial ? raw : cooked)[pos]);
+    unsigned char c = static_cast<unsigned char>((trivial ? rawData() : cooked.data())[pos]);
     ++pos;
 
     // sequence "\r\n" where the '\r'
