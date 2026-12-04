@@ -257,6 +257,13 @@ CONSTANTS :
     )?
 ;
 
+protected
+QUBITS :
+    { startline = false; }
+    ('$')
+    (options { greedy = true; } : '0'..'9')*
+;
+
 NAME options { testLiterals = true; } :
     { startline = false; this->updateNonWhitespaceCharacters(); }
     
@@ -306,6 +313,23 @@ NAME options { testLiterals = true; } :
             { text == "L"sv || text == "U"sv || text == "u"sv || text == "u8"sv }?
             { $setType(STRING_START); } STRING_START
         )?
+    )
+
+    |
+
+    { inLanguage(LANGUAGE_OPENQASM) }?
+    (
+        (
+            ('a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' | '$')
+            ((options { greedy = true; } : '0'..'9' | 'a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' | '$')*)
+        ) |
+        (
+            { LA(1) == '$'}? ( { $setType(QUBITS); } QUBITS) |
+            (
+                ('a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' )
+                ((options { greedy = true; } : '0'..'9' | 'a'..'z' | 'A'..'Z' | '_' | '\200'..'\377' )*)
+            )
+        )
     )
 
     |

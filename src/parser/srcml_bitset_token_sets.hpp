@@ -74,7 +74,8 @@ token_set(srcMLParser, argument_token_set, srcMLParser::C_ATTRIBUTE,
     srcMLParser::ALIGNAS, srcMLParser::VOID, srcMLParser::DECLTYPE, srcMLParser::TYPENAME, srcMLParser::MACRO_TYPE_NAME,
     srcMLParser::MACRO_SPECIFIER, srcMLParser::TEMPLATE, srcMLParser::CRESTRICT, srcMLParser::COMPLEX, srcMLParser::ATOMIC,
     srcMLParser::NORETURN, srcMLParser::IMAGINARY, srcMLParser::GENERIC_SELECTION, srcMLParser::ASM, srcMLParser::CXX_TRY, srcMLParser::CXX_CATCH,
-    srcMLParser::CXX_CLASS, srcMLParser::ATREQUIRED, srcMLParser::ATOPTIONAL, srcMLParser::BLOCK, srcMLParser::WEAK, srcMLParser::STRONG
+    srcMLParser::CXX_CLASS, srcMLParser::ATREQUIRED, srcMLParser::ATOPTIONAL, srcMLParser::BLOCK, srcMLParser::WEAK, srcMLParser::STRONG,
+    srcMLParser::QASM_CONST, srcMLParser::QASM_INPUT, srcMLParser::QASM_MUTABLE, srcMLParser::QASM_OUTPUT, srcMLParser::QASM_READONLY
 )
 
 token_set(srcMLParser, enum_preprocessing_token_set,
@@ -123,7 +124,11 @@ token_set(srcMLParser, decl_specifier_tokens_set,
     srcMLParser::FINAL,
 
     // decl_stmt
-    srcMLParser::TRANSIENT, srcMLParser::INTERNAL
+    srcMLParser::TRANSIENT, srcMLParser::INTERNAL,
+
+    // OpenQASM
+    srcMLParser::QASM_CONST, srcMLParser::QASM_INPUT, srcMLParser::QASM_MUTABLE,
+    srcMLParser::QASM_OUTPUT, srcMLParser::QASM_READONLY
 
 )
 
@@ -404,5 +409,47 @@ token_set(srcMLParser, cmake_expansion_expr_tokens,
     srcMLParser::CMAKE_GENERATOR_EXPRESSION_START
 )
 
+token_set(srcMLParser, types_openqasm_token_set,
+    // OpenQASM type names
+    srcMLParser::QASM_QUBIT_TYPE, srcMLParser::QASM_QREG_TYPE,
+    srcMLParser::QASM_INT_TYPE, srcMLParser::QASM_UNIT_TYPE,
+    srcMLParser::QASM_FLOAT_TYPE, srcMLParser::QASM_BIT_TYPE,
+    srcMLParser::QASM_CREG_TYPE, srcMLParser::QASM_BOOL_TYPE,
+    srcMLParser::QASM_ANGLE_TYPE, srcMLParser::QASM_COMPLEX_TYPE,
+    srcMLParser::QASM_DURATION_TYPE, srcMLParser::QASM_ARRAY_TYPE,
+    srcMLParser::QASM_STRETCH_TYPE, srcMLParser::QASM_WAVEFORM_TYPE,
+    srcMLParser::QASM_PORT_TYPE, srcMLParser::QASM_FRAME_TYPE,
+    srcMLParser::QASM_LET_TYPE
+)
+
+token_set(srcMLParser, annotatables_openqasm_token_set,
+    srcMLParser::QASM_QUBIT_TYPE, srcMLParser::QASM_QREG_TYPE,
+    srcMLParser::QASM_INT_TYPE, srcMLParser::QASM_UNIT_TYPE,
+    srcMLParser::QASM_FLOAT_TYPE, srcMLParser::QASM_BIT_TYPE,
+    srcMLParser::QASM_CREG_TYPE, srcMLParser::QASM_BOOL_TYPE,
+    srcMLParser::QASM_ANGLE_TYPE, srcMLParser::QASM_COMPLEX_TYPE,
+    srcMLParser::QASM_DURATION_TYPE, srcMLParser::QASM_ARRAY_TYPE,
+    srcMLParser::QASM_STRETCH_TYPE, srcMLParser::QASM_WAVEFORM_TYPE,
+    srcMLParser::QASM_PORT_TYPE, srcMLParser::QASM_FRAME_TYPE,
+    srcMLParser::QASM_LET_TYPE,
+    srcMLParser::QASM_CONST,
+    srcMLParser::QASM_INPUT,
+    srcMLParser::QASM_MUTABLE,
+    srcMLParser::QASM_OUTPUT,
+    srcMLParser::QASM_READONLY,
+    srcMLParser::QASM_BARRIER,
+    srcMLParser::QASM_BOX,
+    srcMLParser::QASM_CALIBRATION,
+    srcMLParser::QASM_DEFCAL,
+    srcMLParser::QASM_DEFCALGRAMMAR,
+    srcMLParser::QASM_DELAY,
+    srcMLParser::QASM_END,
+    srcMLParser::QASM_EXTERN,
+    srcMLParser::QASM_FUNCTION,
+    srcMLParser::QASM_GATE,
+    srcMLParser::QASM_MEASURE,
+    srcMLParser::QASM_NOP,
+    srcMLParser::QASM_RESET
+)
 
 #endif

@@ -454,4 +454,64 @@ static constexpr srcMLState::MODE_TYPE MODE_EXPRESSION_CACHE_CMAKE     = srcMLSt
 
 static constexpr srcMLState::MODE_TYPE MODE_EXPRESSION_GENERATOR_CMAKE = srcMLState::MODE_TYPE::bit(170);
 
+
+// OpenQASM Modes
+static constexpr srcMLState::MODE_TYPE MODE_GATE_QUANTUM_PARAMETER_LIST_QASM   = srcMLState::MODE_TYPE::bit(171);
+
+static constexpr srcMLState::MODE_TYPE MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM = srcMLState::MODE_TYPE::bit(172);
+
+static constexpr srcMLState::MODE_TYPE MODE_GATE_PARAMETER_QASM                = srcMLState::MODE_TYPE::bit(173);
+
+static constexpr srcMLState::MODE_TYPE MODE_FUNCTION_TYPE_QASM                 = srcMLState::MODE_TYPE::bit(174);
+
+static constexpr srcMLState::MODE_TYPE MODE_QUANTUM_ARGUMENT_LIST_QASM         = srcMLState::MODE_TYPE::bit(175);
+
+static constexpr srcMLState::MODE_TYPE MODE_ARGUMENT_LIST_QASM                 = srcMLState::MODE_TYPE::bit(176);
+
+static constexpr srcMLState::MODE_TYPE MODE_QUANTUM_ARGUMENT_QASM              = srcMLState::MODE_TYPE::bit(177);
+
+static constexpr srcMLState::MODE_TYPE MODE_MEASURE_QASM                       = srcMLState::MODE_TYPE::bit(178);
+
+static constexpr srcMLState::MODE_TYPE MODE_FOR_LOOP_QASM                      = srcMLState::MODE_TYPE::bit(179);
+
+static constexpr srcMLState::MODE_TYPE MODE_FOR_CONTROL_QASM                   = srcMLState::MODE_TYPE::bit(180);
+
+static constexpr srcMLState::MODE_TYPE MODE_DECL_QASM                          = srcMLState::MODE_TYPE::bit(181);
+
+static constexpr srcMLState::MODE_TYPE MODE_DECL_TYPE_QASM                     = srcMLState::MODE_TYPE::bit(182);
+
+static constexpr srcMLState::MODE_TYPE MODE_CASE_QASM                          = srcMLState::MODE_TYPE::bit(183);
+
+static constexpr srcMLState::MODE_TYPE MODE_BOX_QASM                           = srcMLState::MODE_TYPE::bit(184);
+
+static constexpr srcMLState::MODE_TYPE MODE_DELAY_QASM                         = srcMLState::MODE_TYPE::bit(185);
+
+static constexpr srcMLState::MODE_TYPE MODE_STMT_INDEX_QASM                    = srcMLState::MODE_TYPE::bit(186);
+
+static constexpr srcMLState::MODE_TYPE MODE_SPECIFIER_QASM                     = srcMLState::MODE_TYPE::bit(187);
+
+static constexpr srcMLState::MODE_TYPE MODE_DEFCAL_QASM                        = srcMLState::MODE_TYPE::bit(188);
+
+static constexpr srcMLState::MODE_TYPE MODE_EXTERN_QASM                        = srcMLState::MODE_TYPE::bit(189);
+
+static constexpr srcMLState::MODE_TYPE MODE_FUNCTION_DECL_QASM                 = srcMLState::MODE_TYPE::bit(190);
+
+static constexpr srcMLState::MODE_TYPE MODE_QUANTUM_CALL_QASM                  = srcMLState::MODE_TYPE::bit(191);
+
+static constexpr srcMLState::MODE_TYPE MODE_QUANTUM_CALL_EXPR_QASM             = srcMLState::MODE_TYPE::bit(192);
+
+static constexpr srcMLState::MODE_TYPE MODE_QUANTUM_CALL_EXPR_STMT_QASM        = srcMLState::MODE_TYPE::bit(193);
+
+static constexpr srcMLState::MODE_TYPE MODE_MODIFIER_QASM                      = srcMLState::MODE_TYPE::bit(194);
+
+static constexpr srcMLState::MODE_TYPE MODE_ARGUMENT_QASM                      = srcMLState::MODE_TYPE::bit(195);
+
+static constexpr srcMLState::MODE_TYPE MODE_SWITCH_QASM                        = srcMLState::MODE_TYPE::bit(196);
+
+static constexpr srcMLState::MODE_TYPE MODE_INIT_QASM                          = srcMLState::MODE_TYPE::bit(197);
+
+static constexpr srcMLState::MODE_TYPE MODE_PRAGMA_QASM                        = srcMLState::MODE_TYPE::bit(198);
+
+static constexpr srcMLState::MODE_TYPE MODE_B_QASM                             = srcMLState::MODE_TYPE::bit(199);
+
 #endif

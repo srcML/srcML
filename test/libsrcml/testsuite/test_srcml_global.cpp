@@ -59,6 +59,10 @@ int main(int, char* argv[]) {
         dassert(srcml_check_language("CMake"), 128);
     }
 
+    {
+        dassert(srcml_check_language("OpenQASM"), 256);
+    }
+
     /*
       srcml_markup_version_string
     */
@@ -142,11 +146,15 @@ int main(int, char* argv[]) {
     }
 
     {
-        dassert(srcml_get_language_list(7), std::string("Objective-C"));
+        dassert(srcml_get_language_list(7), std::string("OpenQASM"));
     }
 
     {
-        dassert(srcml_get_language_list(8), 0);
+        dassert(srcml_get_language_list(8), std::string("Objective-C"));
+    }
+
+    {
+        dassert(srcml_get_language_list(9), 0);
     }
 
     /*

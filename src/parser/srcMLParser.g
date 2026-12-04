@@ -835,6 +835,25 @@ tokens {
     SRANGE_IN_CMAKE;
     SRANGE_RANGE_CMAKE;
     SSCOPE;
+
+    // OPENQASM
+    SARGUMENT_LIST_QUANTUM;
+    SBARRIER_STATEMENT;
+    SBOX_STATEMENT;
+    SCALIBRATION_STATEMENT;
+    SDEFCALGRAMMAR_STATEMENT;
+    SDELAY_STATEMENT;
+    SEND_STATEMENT;
+    SGATE_STATEMENT;
+    SGATE_DEFCAL_STATEMENT;
+    SINCLUDE_STATEMENT;
+    SMEASURE_STATEMENT;
+    SNOP_STATEMENT;
+    SPARAMETER_LIST_QUANTUM;
+    SPRAGMA_STATEMENT;
+    SRESET_STATEMENT;
+    SQUBIT;
+    SVERSION_STATEMENT;
 }
 
 /*
@@ -3052,6 +3071,8 @@ public:
     static const antlr::BitSet cmake_foreach_lists;
     static const antlr::BitSet cmake_keywords;
     static const antlr::BitSet cmake_expansion_expr_tokens;
+    static const antlr::BitSet types_openqasm_token_set;
+    static const antlr::BitSet annotatables_openqasm_token_set;
 
     // constructor
     srcMLParser(antlr::TokenStream& lexer, int lang, const OPTION_TYPE& options);
@@ -3236,6 +3257,11 @@ public:
         // handle multiple pre-keyword TypeScript decorators in a row
         while (inLanguage(LANGUAGE_JAVASCRIPT) && LA(1) == TS_ATSIGN) {
             attribute_ts();
+        }
+
+        // handle multiple OpenQASM attributes in a row
+        while (inLanguage(LANGUAGE_OPENQASM) && LA(1) == QASM_MODIFIER) {
+            attribute_qasm();
         }
     }
 
@@ -3596,6 +3622,16 @@ start[] { ++start_count; ENTRY_DEBUG_START ENTRY_DEBUG } :
         // statements identified by pattern (i.e., do not start with a keyword)
         { inMode(MODE_NEST | MODE_STATEMENT) && !inMode(MODE_FUNCTION_TAIL) }?
         pattern_statements |
+
+        // openqasm types - forces types to be analyzed
+        { inLanguage(LANGUAGE_OPENQASM) }?
+        (
+            qasm_type_set
+            {
+                startNewMode(MODE_NEST | MODE_STATEMENT);
+            }
+            pattern_statements
+        ) |
 
         // in the middle of a statement
         statement_part
@@ -4458,6 +4494,148 @@ cmake_statement_level[] { ENTRY_DEBUG
         }
     }
 }:;
+
+/*
+  start_openqasm
+*/
+
+start_openqasm[] {
+        ++start_count;
+
+        const size_t OPENQASM_RULES_SIZE = 800;
+
+        static const std::array<Rule, OPENQASM_RULES_SIZE> openqasm_rules = [this](){
+            std::array<Rule, OPENQASM_RULES_SIZE> temp_array;
+
+            /* GENERIC STATEMENTS */
+            temp_array[BREAK]              = { SBREAK_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
+            temp_array[CASE]               = { SCASE, 0, MODE_STATEMENT | MODE_NEST | MODE_CASE_QASM, MODE_EXPRESSION | MODE_LIST | MODE_EXPECT, nullptr, nullptr };
+            temp_array[CONTINUE]           = { SCONTINUE_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
+            temp_array[DEFAULT]            = { SDEFAULT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, nullptr };
+            temp_array[ELSE]               = { SELSE, 0, MODE_STATEMENT | MODE_NEST, 0, &srcMLParser::if_statement, nullptr };
+            temp_array[FOR]                = { SFOR_STATEMENT, 0, MODE_STATEMENT | MODE_NEST | MODE_FOR_LOOP_QASM, MODE_CONTROL | MODE_EXPECT | MODE_FOR_CONTROL_QASM, nullptr, nullptr };
+            temp_array[IF]                 = { SIF, 0, MODE_STATEMENT | MODE_NEST | MODE_IF | MODE_ELSE, MODE_CONDITION | MODE_EXPECT, &srcMLParser::if_statement, nullptr };
+            temp_array[RETURN]             = { SRETURN_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION | MODE_EXPECT, nullptr, nullptr };
+            temp_array[SWITCH]             = { SSWITCH, 0, MODE_STATEMENT | MODE_NEST | MODE_SWITCH_QASM, MODE_CONDITION | MODE_EXPECT, nullptr, nullptr};
+            temp_array[WHILE]              = { SWHILE_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, MODE_CONDITION | MODE_EXPECT, nullptr, nullptr };
+
+            /* OPENQASM STATEMENTS */
+            temp_array[QASM_BARRIER]       = { SBARRIER_STATEMENT, 0, MODE_STATEMENT, MODE_QUANTUM_ARGUMENT_LIST_QASM | MODE_EXPECT, nullptr, nullptr };
+            temp_array[QASM_BOX]           = { SBOX_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, MODE_BOX_QASM, nullptr, nullptr };
+            temp_array[QASM_CALIBRATION]   = { SCALIBRATION_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, 0, nullptr, nullptr };
+            temp_array[QASM_DEFCAL]        = { SGATE_DEFCAL_STATEMENT, 0, MODE_STATEMENT | MODE_NEST | MODE_DEFCAL_QASM, MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM | MODE_GATE_QUANTUM_PARAMETER_LIST_QASM | MODE_EXPECT, nullptr, &srcMLParser::compound_name };
+            temp_array[QASM_DEFCALGRAMMAR] = { SDEFCALGRAMMAR_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION, nullptr, nullptr };
+            temp_array[QASM_DELAY]         = { SDELAY_STATEMENT, 0, MODE_STATEMENT, MODE_DELAY_QASM, nullptr, nullptr };
+            temp_array[QASM_END]           = { SEND_STATEMENT, 0, MODE_STATEMENT, 0, nullptr, nullptr };
+            temp_array[QASM_EXTERN]        = { SEXTERN, 0, MODE_STATEMENT | MODE_EXTERN_QASM, 0, nullptr };
+            temp_array[QASM_FUNCTION]      = { SFUNCTION_DEFINITION, 0, MODE_STATEMENT | MODE_NEST, MODE_FUNCTION_PARAMETER | MODE_VARIABLE_NAME | MODE_EXPECT, nullptr, nullptr };
+            temp_array[QASM_GATE]          = { SGATE_STATEMENT, 0, MODE_STATEMENT | MODE_NEST, MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM | MODE_GATE_QUANTUM_PARAMETER_LIST_QASM | MODE_EXPECT, nullptr, &srcMLParser::compound_name };
+            temp_array[QASM_INCLUDE]       = { SINCLUDE_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION, nullptr, nullptr };
+            temp_array[QASM_MEASURE]       = { SMEASURE_STATEMENT, 0, MODE_STATEMENT | MODE_MEASURE_QASM, MODE_EXPRESSION | MODE_EXPECT, nullptr, nullptr };
+            temp_array[QASM_NOP]           = { SNOP_STATEMENT, 0, MODE_STATEMENT, MODE_QUANTUM_ARGUMENT_LIST_QASM | MODE_EXPECT, nullptr, nullptr };
+            temp_array[QASM_PRAGMA]        = { SPRAGMA_STATEMENT, 0, MODE_STATEMENT | MODE_PRAGMA_QASM, 0, nullptr, nullptr };
+            temp_array[QASM_RESET]         = { SRESET_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION | MODE_EXPECT, nullptr, nullptr };
+            temp_array[QASM_VERSION]       = { SVERSION_STATEMENT, 0, MODE_STATEMENT, MODE_EXPRESSION, nullptr, nullptr };
+
+            return temp_array;
+        }();
+
+        // ensure the lparen deque never starts empty by adding a dummy entry
+        if (lparen_types_py.empty())
+            lparen_types_py.emplace_back('*');
+
+        if (LA(1) == QASM_MODIFIER && !inMode(MODE_EXPRESSION)) {
+            int post_attribute_token = perform_post_attribute_check_qasm();
+
+            if (post_attribute_token != -1) {
+                const auto& rule = openqasm_rules[post_attribute_token];
+                if (rule.elementToken && processRule(rule)) {
+                    return;
+                }
+            }
+        }
+
+        // invoke the table to handle keywords and duplex keywords
+        if (inMode(MODE_STATEMENT)) {
+            auto token = LA(1);
+
+            const auto& rule = openqasm_rules[token];
+            if (rule.elementToken && processRule(rule)) {
+                return;
+            }
+        }
+
+        // looking to start the control part of a for-loop
+        if (inMode(MODE_FOR_CONTROL_QASM)) {
+            replaceMode(MODE_CONTROL, MODE_TOP | MODE_CONTROL_INITIALIZATION | MODE_LIST);
+            startElement(SCONTROL);
+
+            control_initialization_qasm();
+        }
+
+
+        if (inMode(MODE_PRAGMA_QASM)) {
+            qasm_pragma();
+        }
+
+        ENTRY_DEBUG_START
+        ENTRY_DEBUG
+}:
+
+        // { inMode(MODE_PRAGMA_QASM) }?
+        // qasm_pragma |
+
+        // modified gate call (inv @ cx a, b;)
+        { LA(1) == NAME && perform_modified_gate_call_check_qasm() }?
+        qasm_modifier_call |
+
+        { inMode(MODE_DECL_QASM) }?
+        qasm_decl |
+
+        // range-based "in" only occurs in for-loops
+        { inTransparentMode(MODE_FOR_CONTROL_QASM) }?
+        range_in_qasm |
+
+        { inMode(MODE_BOX_QASM) || inMode(MODE_DELAY_QASM) }?
+        qasm_box_index |
+
+        { inTransparentMode(MODE_MEASURE_QASM) }?
+        measure_result_qasm |
+
+        // Looking for lparen when in a gate
+        { inMode(MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM) }?
+        openqasm_gate_classical_parameter_list |
+
+        // Quantum parameters
+        { inMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM) }?
+        openqasm_gate_quantum_parameter_list |
+
+        // Quantum arguments
+        { inMode(MODE_QUANTUM_ARGUMENT_LIST_QASM) }?
+        openqasm_quantum_argument_list |
+
+        { inTransparentMode(MODE_EXTERN_QASM) && types_openqasm_token_set.member(LA(1)) }? // extern decl
+        qasm_extern_decl |
+
+        { inTransparentMode(MODE_EXTERN_QASM) }? // extern function_decl
+        qasm_extern_function_decl |
+
+        // Get the type of a function when -> is encountered
+        function_type_qasm |
+
+        start
+;
+exception
+catch[...] {
+        CATCH_DEBUG
+
+        // need to consume the token. If we got here because
+        // of an error with EOF token, then call EOF directly
+        if (LA(1) == 1)
+            eof();
+        else
+            consume();
+}
 
 /*
   keyword_statements
@@ -11416,6 +11594,25 @@ lcurly[bool content = true] { ENTRY_DEBUG } :
 
                 endMode();
             }
+
+            // OpenQASM
+            if(inLanguage(LANGUAGE_OPENQASM) && inTransparentMode(MODE_FUNCTION_TYPE_QASM)) {
+                endDownToMode(MODE_FUNCTION_TYPE_QASM);
+                endMode(MODE_FUNCTION_TYPE_QASM);
+            }
+
+            if(inLanguage(LANGUAGE_OPENQASM) && inTransparentMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM)) {
+                endDownToMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM);
+                endMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM);
+            }
+
+            if(inLanguage(LANGUAGE_OPENQASM) && inTransparentMode(MODE_FOR_LOOP_QASM)) {
+                endDownToMode(MODE_FOR_LOOP_QASM);
+            }
+
+            if(inLanguage(LANGUAGE_OPENQASM) && (inTransparentMode(MODE_CASE_QASM) && !inMode(MODE_SWITCH_QASM))) {
+                endDownToMode(MODE_CASE_QASM);
+            }
         }
 
         lcurly_base[content]
@@ -12109,6 +12306,10 @@ statement_part[] {
         terminate_post
         keyword_statements |
 
+        // If in OpenQASM for loop, { means end the control and start block, not expression block.
+        { inMode(MODE_EXPRESSION) && (inTransparentMode(MODE_FOR_LOOP_QASM) || inTransparentMode(MODE_CASE_QASM)) }?
+        lcurly |
+
         // already in an expression
         // colons were not in the expression rule, but that changed with TypeScript
         { inMode(MODE_EXPRESSION) && LA(1) != COLON }?
@@ -12302,6 +12503,19 @@ bar[] { LightweightElement element(this); ENTRY_DEBUG } :
 */
 comma[] { bool markup_comma = true; ENTRY_DEBUG } :
         {
+            // OpenQASM stuff
+            if (inLanguage(LANGUAGE_OPENQASM)) {
+                markup_comma = false; // NEVER mark up comma in OpenQASM
+            }
+            if (
+                inLanguage(LANGUAGE_OPENQASM)
+                && (inTransparentMode(MODE_GATE_PARAMETER_QASM) ||
+                    inTransparentMode(MODE_QUANTUM_ARGUMENT_QASM))
+            ) {
+                endDownToMode(MODE_GATE_PARAMETER_QASM);
+                endMode(MODE_GATE_PARAMETER_QASM);
+            }
+
             // ensure comma is unmarked in certain instances for JavaScript
             if (
                 inTransparentMode(MODE_IMPORT_JS)
@@ -13307,7 +13521,7 @@ pattern_check_core[
                     { !inLanguage(LANGUAGE_CSHARP) || LA(1) != ASYNC }?
                     set_bool[operatorname, false]
                     set_bool[sawdcolon, LA(2) == DCOLON]
-                    compound_name set_bool[foundpure]
+                    (compound_name | qubits_literal_qasm) set_bool[foundpure]
                     set_bool[isoperator, isoperator || (inLanguage(LANGUAGE_CXX_FAMILY) && operatorname)]
                     set_bool[operatorname, false] |
 
@@ -15193,6 +15407,9 @@ identifier_list[] { ENTRY_DEBUG } :
 
         // Python
         PY_2_EXEC | PY_2_PRINT | PY_ASYNC | PY_CASE | PY_MATCH | PY_TYPE
+
+        // OpenQASM
+        qasm_type_set | QASM_MEASURE
 ;
 
 /*
@@ -15891,7 +16108,11 @@ single_keyword_specifier[] { SingleElement element(this); ENTRY_DEBUG } :
             CONST |
 
             // Apple
-            BLOCK | WEAK | STRONG
+            BLOCK | WEAK | STRONG |
+
+            // OpenQASM
+            { inLanguage(LANGUAGE_OPENQASM) }?
+            (QASM_CONST | QASM_INPUT | QASM_MUTABLE | QASM_OUTPUT | QASM_READONLY)
         )
 ;
 
@@ -16220,13 +16441,21 @@ annotation[] { CompleteElement element(this); ENTRY_DEBUG } :
 */
 call[int call_count = 1] { ENTRY_DEBUG } :
         {
-            do {
-                // start a new mode that will end after the argument list
-                startNewMode(MODE_ARGUMENT | MODE_LIST | MODE_ARGUMENT_LIST | MODE_FUNCTION_CALL);
+            if (!inLanguage(LANGUAGE_OPENQASM)) {
+                do {
+                    // start a new mode that will end after the argument list
+                    startNewMode(MODE_ARGUMENT | MODE_LIST | MODE_ARGUMENT_LIST | MODE_FUNCTION_CALL);
 
-                // start the function call element
+                    // start the function call element
+                    startElement(SFUNCTION_CALL);
+                } while (--call_count > 0);
+            }
+            else {
+                startNewMode(MODE_FUNCTION_CALL);
                 startElement(SFUNCTION_CALL);
-            } while (--call_count > 0);
+                startNewMode(MODE_ARGUMENT | MODE_LIST | MODE_ARGUMENT_LIST);
+            }
+
         }
 
         (
@@ -16256,7 +16485,7 @@ call_argument_list[] { ENTRY_DEBUG } :
             startElement(SARGUMENT_LIST);
 
             // lparen starts a call
-            if (inLanguage(LANGUAGE_PYTHON))
+            if (inLanguage(LANGUAGE_PYTHON) || (inLanguage(LANGUAGE_OPENQASM) && !inTransparentMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM)))
                 lparen_types_py.emplace_back('c');  // call LPAREN
 
             // lparen starts a call
@@ -18205,18 +18434,22 @@ expression_statement[CALL_TYPE type = NOCALL, int call_count = 1] { ENTRY_DEBUG 
   variable_declaration_statement
 */
 variable_declaration_statement[int type_count] { ENTRY_DEBUG } :
-        {
-            startNewMode(MODE_STATEMENT);
+        { inLanguage(LANGUAGE_OPENQASM) && !types_openqasm_token_set.member(LA(1)) }?
+        qasm_call |
+        (
+            {
+                startNewMode(MODE_STATEMENT);
 
-            if (!inTransparentMode(MODE_TYPEDEF) || inTransparentMode(MODE_CLASS | MODE_INNER_DECL)) {
-                // start the declaration statement
-                startElement(SDECLARATION_STATEMENT);
+                if (!inTransparentMode(MODE_TYPEDEF) || inTransparentMode(MODE_CLASS | MODE_INNER_DECL)) {
+                    // start the declaration statement
+                    startElement(SDECLARATION_STATEMENT);
 
-                pauseStream();
+                    pauseStream();
+                }
             }
-        }
 
-        variable_declaration[type_count]
+            variable_declaration[type_count]
+        )
 ;
 
 /*
@@ -18855,13 +19088,24 @@ sole_destop[] { LightweightElement element(this); ENTRY_DEBUG } :
 
   Used to mark up a right parenthesis.
 */
-rparen_operator[bool markup = true] { LightweightElement element(this); ENTRY_DEBUG } :
+rparen_operator[bool markup = true, bool wascall = false] { LightweightElement element(this); ENTRY_DEBUG } :
         {
             if (markup && !inMode(MODE_END_ONLY_AT_RPAREN))
                 startElement(SOPERATOR);
         }
 
         RPAREN
+
+        {
+            if (
+               inLanguage(LANGUAGE_OPENQASM)
+               && wascall
+               && (LA(1) == NAME || LA(1) == QUBITS)
+               ) {
+                endDownToMode(MODE_FUNCTION_CALL);
+                openqasm_quantum_argument_list();
+            }
+        }
 ;
 
 /*
@@ -18877,7 +19121,7 @@ rparen[bool markup = true, bool end_control_incr = false] {
         ENTRY_DEBUG
 } :
         {
-            if (inLanguage(LANGUAGE_PYTHON) && !lparen_types_py.empty()) {
+            if ((inLanguage(LANGUAGE_PYTHON) && !lparen_types_py.empty()) || inLanguage(LANGUAGE_OPENQASM)) {
                 switch (lparen_types_py.back()) {
                     // found Python rparen that ends a call
                     case 'c':
@@ -18961,7 +19205,7 @@ rparen[bool markup = true, bool end_control_incr = false] {
                 setMode(MODE_END_CONTROL);
         }
 
-        rparen_operator[markup]
+        rparen_operator[markup, wascall]
 
         {
             if (isempty) {
@@ -19890,6 +20134,9 @@ literals[] { ENTRY_DEBUG } :
 
         { inLanguage(LANGUAGE_PYTHON) }?
         (dquote_literal_py | squote_literal_py) |
+
+        { inLanguage(LANGUAGE_OPENQASM) }?
+        qubits_literal_qasm |
 
         string_literal | char_literal | literal | boolean | null_literal |
         complex_literal | nil_literal | none_literal | ellipsis_literal
@@ -35016,3 +35263,557 @@ builtin_command_cmake[] { ENTRY_DEBUG
         endDownToMode(MODE_COMMAND_CMAKE);
         endMode(MODE_COMMAND_CMAKE);
 }:;
+
+//// OPENQASM FUNCTIONS
+/*
+  openqasm_gate_classical_parameter_list
+
+  Handles a classical parameter list of a gate
+  Assumes MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM is active
+*/
+
+openqasm_gate_classical_parameter_list[] { CompleteElement element(this); ENTRY_DEBUG; } :
+        {
+            assertMode(MODE_GATE_CLASSICAL_PARAMETER_LIST_QASM);
+
+            startNewMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT);
+
+            startElement(SPARAMETER_LIST);
+        }
+
+        LPAREN
+
+        (
+            {
+                // we are in parameter list, must end current parameter
+                if(!inMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT))
+                    endMode();
+            }
+            comma |
+
+            { inTransparentMode(MODE_DEFCAL_QASM) }?
+            complete_parameter |
+
+            complete_openqasm_gate_parameter
+        )*
+
+        rparen[false]
+;
+
+openqasm_gate_quantum_parameter_list[] { CompleteElement element(this); ENTRY_DEBUG; } :
+        {
+            assertMode(MODE_GATE_QUANTUM_PARAMETER_LIST_QASM);
+
+            startNewMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT);
+
+            startElement(SPARAMETER_LIST_QUANTUM);
+        }
+
+        (
+            {
+                // we are in parameter list, must end current parameter
+                if(!inMode(MODE_GATE_PARAMETER_QASM | MODE_LIST | MODE_EXPECT))
+                    endMode();
+            }
+            comma |
+
+            complete_openqasm_gate_parameter
+        )*
+;
+
+openqasm_quantum_argument_list[] { ENTRY_DEBUG; } :
+        {
+            assertMode(MODE_QUANTUM_ARGUMENT_LIST_QASM);
+
+            startNewMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT);
+
+            startElement(SARGUMENT_LIST_QUANTUM);
+        }
+
+        (
+            {
+                if(!inMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT))
+                    endMode();
+            }
+            comma |
+
+            complete_openqasm_quantum_argument
+        )*
+;
+
+openqasm_argument_list[] { ENTRY_DEBUG; } :
+        {
+            assertMode(MODE_ARGUMENT_LIST_QASM);
+
+            startNewMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT);
+
+            startElement(SARGUMENT_LIST);
+        }
+
+        (
+            {
+                if(!inMode(MODE_QUANTUM_ARGUMENT_QASM | MODE_LIST | MODE_EXPECT))
+                    endMode();
+            }
+            comma |
+
+            complete_openqasm_quantum_argument
+        )*
+;
+
+complete_openqasm_gate_parameter[] { ENTRY_DEBUG; } :
+        {
+            startNewMode(MODE_GATE_PARAMETER_QASM);
+
+            startElement(SPARAMETER);
+
+            startNewMode(MODE_VARIABLE_NAME | MODE_EXPECT);
+
+            startElement(SDECLARATION);
+
+        }
+
+        (
+            compound_name | qubits_literal_qasm
+        )
+;
+
+
+complete_openqasm_quantum_argument[] { ENTRY_DEBUG; } :
+        {
+            startNewMode(MODE_QUANTUM_ARGUMENT_QASM);
+
+        }
+
+        (
+            argument
+        )
+;
+
+
+function_type_qasm[] { ENTRY_DEBUG } :
+        QASM_ARROW
+
+        {
+            startNewMode(MODE_FUNCTION_TYPE_QASM);
+
+            startElement(STYPE);
+
+            // startNewMode(MODE_VARIABLE_NAME);
+
+            // startElement(SNAME);
+        }
+
+        compound_name
+
+        {
+            endDownToMode(MODE_FUNCTION_TYPE_QASM);
+            endMode(MODE_FUNCTION_TYPE_QASM);
+        }
+;
+
+
+measure_result_qasm[] { ENTRY_DEBUG } :
+        {
+            endDownToMode(MODE_EXPRESSION);
+            endMode(MODE_EXPRESSION);
+        }
+
+        QASM_ARROW
+
+        {
+            startNewMode(MODE_VARIABLE_NAME | MODE_EXPECT);
+        }
+;
+
+control_initialization_qasm[] { ENTRY_DEBUG } :
+        {
+
+            startNewMode(MODE_INIT_QASM);
+
+            startElement(SINIT);
+        }
+
+        qasm_decl
+
+        {
+            endDownToMode(MODE_INIT_QASM);
+            endMode(MODE_INIT_QASM);
+        }
+;
+
+range_in_qasm[] { ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_EXPRESSION | MODE_EXPECT);
+
+            startElement(SRANGE_IN);
+        }
+
+        QASM_IN
+;
+
+
+
+qasm_decl[] { CompleteElement element(this); ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_DECL_QASM);
+
+            startElement(SDECLARATION);
+
+            startNewMode(MODE_DECL_TYPE_QASM);
+
+            startElement(STYPE);
+
+        }
+
+        { types_openqasm_token_set.member(LA(1)) }?
+        compound_name
+
+        {
+            endDownToMode(MODE_DECL_QASM);
+        }
+
+        compound_name
+
+        {
+            endDownToMode(MODE_DECL_QASM);
+            endMode(MODE_DECL_QASM);
+        }
+
+
+;
+
+qasm_type_set[] { ENTRY_DEBUG } :
+
+        QASM_QUBIT_TYPE | QASM_QREG_TYPE | QASM_INT_TYPE |
+        QASM_UNIT_TYPE | QASM_FLOAT_TYPE | QASM_BIT_TYPE |
+        QASM_CREG_TYPE | QASM_BOOL_TYPE | QASM_ANGLE_TYPE |
+        QASM_COMPLEX_TYPE | QASM_DURATION_TYPE | QASM_ARRAY_TYPE |
+        QASM_STRETCH_TYPE | QASM_WAVEFORM_TYPE | QASM_PORT_TYPE |
+        QASM_FRAME_TYPE | QASM_LET_TYPE
+;
+
+qasm_box_index[] { ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_STMT_INDEX_QASM);
+
+            startElement(SINDEX);
+        }
+
+        LBRACKET
+
+        variable_identifier_array_grammar_sub_contents
+
+        {
+            endDownToMode(MODE_STMT_INDEX_QASM);
+        }
+
+        RBRACKET
+
+        {
+            endElement(SINDEX);
+
+            if (inTransparentMode(MODE_DELAY_QASM)) {
+                startNewMode(MODE_QUANTUM_ARGUMENT_LIST_QASM | MODE_EXPECT);
+            }
+        }
+;
+
+qasm_extern_decl[] { ENTRY_DEBUG } :
+        qasm_decl
+;
+
+qasm_extern_function_decl[] { ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_FUNCTION_DECL_QASM);
+
+            startElement(SFUNCTION_DECLARATION);
+        }
+
+        compound_name
+
+        parameter_list
+
+        function_type_qasm
+
+;
+
+qasm_call[] { ENTRY_DEBUG } :
+    {
+        startNewMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
+        startElement(SEXPRESSION_STATEMENT);
+
+        startNewMode(MODE_QUANTUM_CALL_EXPR_QASM);
+        startElement(SEXPRESSION);
+
+        startNewMode(MODE_QUANTUM_CALL_QASM);
+        startElement(SFUNCTION_CALL);
+    }
+
+    compound_name
+
+    {
+        startNewMode(MODE_QUANTUM_ARGUMENT_LIST_QASM);
+    }
+
+    openqasm_quantum_argument_list
+
+    {
+        endDownToMode(MODE_QUANTUM_CALL_QASM);
+        endMode(MODE_QUANTUM_CALL_QASM);
+        
+        endDownToMode(MODE_QUANTUM_CALL_EXPR_QASM);
+        endMode(MODE_QUANTUM_CALL_EXPR_QASM);
+        
+    }
+
+    TERMINATE
+
+    {
+        endDownToMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
+        endMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
+    }
+;
+
+qasm_modifier_call[] { ENTRY_DEBUG } :
+    {
+        startNewMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
+        startElement(SEXPRESSION_STATEMENT);
+
+        startNewMode(MODE_QUANTUM_CALL_EXPR_QASM);
+        startElement(SEXPRESSION);
+
+        startNewMode(MODE_QUANTUM_CALL_QASM);
+        startElement(SFUNCTION_CALL);
+    }
+    
+
+    {
+        while ( perform_modified_gate_call_check_qasm() ) {
+            startNewMode(MODE_MODIFIER_QASM);
+            startElement(SMODIFIER);
+            startNewMode(MODE_EXPRESSION | MODE_EXPECT);
+
+        {
+            while(true) {
+                if (LA(1) == QASM_MODIFIER || LA(1) == TERMINATE) {
+                    break;
+                }
+                else {
+                    expression();
+                }
+            }
+            if (LA(1) == RPAREN) {
+                rparen();
+            }
+        }
+
+            endDownToMode(MODE_MODIFIER_QASM);
+
+            qasm_modifier();
+
+            endMode(MODE_MODIFIER_QASM);
+        }
+    }
+
+    compound_name
+
+    {
+        if (LA(1) == LPAREN) {
+            
+            startNewMode(MODE_ARGUMENT_LIST_QASM);
+            startElement(SARGUMENT_LIST);
+
+            qasm_lparen();
+
+            while (LA(1) != RPAREN) {
+                while(true) {
+                    if (LA(1) == RPAREN || LA(1) == TERMINATE) {
+                        break;
+                    }
+                    else if(LA(1) == COMMA) {
+                        consume();
+                    }
+                    else {
+                        argument();
+                        endDownToMode(MODE_ARGUMENT);
+                        endMode(MODE_ARGUMENT);
+                    }
+                    
+                }
+
+                // endDownToMode(MODE_ARGUMENT_QASM);
+                // endMode(MODE_ARGUMENT_QASM);
+
+                
+            }
+            if (LA(1) == RPAREN) {
+                consume();
+            }
+            endDownToMode(MODE_ARGUMENT_LIST_QASM);
+            endMode(MODE_ARGUMENT_LIST_QASM);
+        }
+
+    }
+
+
+    {
+        startNewMode(MODE_QUANTUM_ARGUMENT_LIST_QASM);
+    }
+    openqasm_quantum_argument_list
+
+
+    {
+        endDownToMode(MODE_QUANTUM_CALL_QASM);
+        endMode(MODE_QUANTUM_CALL_QASM);
+        
+        endDownToMode(MODE_QUANTUM_CALL_EXPR_QASM);
+        endMode(MODE_QUANTUM_CALL_EXPR_QASM);
+        
+    }
+
+    TERMINATE
+
+    {
+        endDownToMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
+        endMode(MODE_QUANTUM_CALL_EXPR_STMT_QASM);
+    }
+;
+
+qasm_modifier[] { ENTRY_DEBUG } :
+    QASM_MODIFIER
+;
+
+qasm_lparen[] { ENTRY_DEBUG } :
+    LPAREN
+;
+
+
+perform_modified_gate_call_check_qasm returns [bool is_modifier] {
+    is_modifier = false;
+    int start = mark();
+    inputState->guessing++;
+
+    try {
+        while (true) {
+            if (LA(1) == QASM_MODIFIER) {
+                is_modifier = true;
+                break;
+            }
+            else if (LA(1) == TERMINATE || LA(1) == 1) {
+                break;
+            }
+            else {
+                consume();
+            }
+        }
+    }
+    catch (...) {}
+
+    inputState->guessing--;
+    rewind(start);
+
+    ENTRY_DEBUG 
+} :;
+
+
+perform_post_attribute_check_qasm[] returns [int keyword] {
+        keyword = -1;
+        int last_consumed_current = last_consumed;
+        int start = mark();
+        inputState->guessing++;
+
+        try {
+            while (true) {
+                consume();
+
+                if (annotatables_openqasm_token_set.member((unsigned int)LA(1)) || LA(1) == TERMINATE || LA(1) == 1)
+                    break;
+            }
+
+            if (
+                annotatables_openqasm_token_set.member((unsigned int)LA(1))
+            )
+                keyword = LA(1);
+        }
+        catch (...) {}
+
+        inputState->guessing--;
+        rewind(start);
+
+        last_consumed = last_consumed_current;
+
+        ENTRY_DEBUG
+} :;
+
+attribute_qasm[] { ENTRY_DEBUG } :
+        {
+            startNewMode(MODE_DECORATOR_PY);
+
+            startElement(SATTRIBUTE);
+        }
+
+        QASM_MODIFIER
+
+        {
+            startNewMode(MODE_EXPRESSION | MODE_EXPECT);
+        }
+
+        (
+
+            // decorators can have arguments
+            { inMode(MODE_ARGUMENT) }?
+            argument |
+
+            { !annotatables_openqasm_token_set.member((unsigned int)LA(1)) }?
+            expression |
+
+            comma
+        )*
+
+        {
+            if (inTransparentMode(MODE_DECORATOR_PY)) {
+                endDownToMode(MODE_DECORATOR_PY);
+                endMode(MODE_DECORATOR_PY);
+            }
+        }
+;
+
+
+qubits_literal_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
+        {
+            startElement(SQUBIT);
+        }
+
+
+        QUBITS
+
+        {
+
+        }
+;
+
+
+qasm_pragma[] { ENTRY_DEBUG } :
+    {
+        
+
+        bool exit = false;
+        while(LA(1) != EOL && LA(1) != WS_EOL && LA(1) != 1) {
+            if (LA(2) == EOL || LA(2) == WS_EOL || LA(2) == 1) {
+                exit = true;
+            }
+            startNewMode(MODE_EXPRESSION);
+            expression_part();
+            endDownToMode(MODE_EXPRESSION);
+            if (exit) {
+                break;
+            }
+        }
+
+        endDownToMode(MODE_PRAGMA_QASM);
+        endMode(MODE_PRAGMA_QASM);
+        //endMode();
+    }
+
+;

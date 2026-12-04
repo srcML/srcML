@@ -244,6 +244,10 @@ private:
                 srcMLParser::start_cmake_impl();
                 break;
 
+            case LANGUAGE_OPENQASM:
+                srcMLParser::start_openqasm_impl();
+                break;
+
             default:
                 srcMLParser::start_impl();
             }
