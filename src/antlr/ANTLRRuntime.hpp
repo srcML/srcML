@@ -478,9 +478,11 @@ private:
 		Ref& operator=(const Ref&);
 	}* ref;
 
+	T* ptr;
+
 public:
-	explicit RefCount(T* p = 0) : ref(p ? new Ref(p) : 0) {}
-	RefCount(const RefCount<T>& other) : ref(other.ref ? other.ref->increment() : 0) {}
+	explicit RefCount(T* p = 0) : ref(p ? new Ref(p) : 0), ptr(p) {}
+	RefCount(const RefCount<T>& other) : ref(other.ref ? other.ref->increment() : 0), ptr(other.ptr) {}
 	~RefCount() {
 		if (ref && ref->decrement())
 			delete ref;
@@ -490,11 +492,12 @@ public:
 		if (ref && ref->decrement())
 			delete ref;
 		ref = tmp;
+		ptr = other.ptr;
 		return *this;
 	}
-	operator T*() const { return ref ? ref->ptr : 0; }
-	T* operator->() const { return ref ? ref->ptr : 0; }
-	T* get() const { return ref ? ref->ptr : 0; }
+	operator T*() const { return ptr; }
+	T* operator->() const { return ptr; }
+	T* get() const { return ptr; }
 };
 
 /* BitSet */
