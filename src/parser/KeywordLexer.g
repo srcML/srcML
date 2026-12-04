@@ -449,21 +449,11 @@ public:
     int lastpos;
     int prev;
     int currentmode;
-    int lastnonspacetoken;
-
     // for JavaScript, the token stream that records the last tokens of this parse
     const TokenLookbackJavaScript* lookback = nullptr;
 
     bool in_cmake_string = false;
     bool in_cmake_bracket = false;
-
-    virtual void consume() noexcept(false) {
-        const int c = LA(1);
-        if (c != ' ')
-            lastnonspacetoken = c;
-
-        antlr::CharScanner::consume();
-    }
 
     int getLastToken() const { return lastnonspacetoken; }
 

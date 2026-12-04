@@ -951,13 +951,13 @@ private:
 class alignas(128) LexerInputState {
 public:
 	LexerInputState(InputBuffer* inbuf)
-	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), guessing(0), filename(""), input(inbuf),
+	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), filename(""), input(inbuf),
 	      inputResponsible(true) {}
 	LexerInputState(InputBuffer& inbuf)
-	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), guessing(0), filename(""), input(&inbuf),
+	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), filename(""), input(&inbuf),
 	      inputResponsible(false) {}
 	LexerInputState(std::istream& in)
-	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), guessing(0), filename(""), input(new CharBuffer(in)),
+	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), filename(""), input(new CharBuffer(in)),
 	      inputResponsible(true) {}
 	virtual ~LexerInputState() {
 		if (inputResponsible)
@@ -969,7 +969,6 @@ public:
 		line = 1;
 		tokenStartColumn = 1;
 		tokenStartLine = 1;
-		guessing = 0;
 		input->reset();
 	}
 	void setPosition(int line_, int column_) {
@@ -982,7 +981,6 @@ public:
 	int line;
 	int tokenStartColumn;
 	int tokenStartLine;
-	int guessing;
 	std::string filename;
 
 private:
@@ -1139,15 +1137,15 @@ class alignas(128) CharScanner : public TokenStream {
 public:
 	CharScanner(InputBuffer& cb, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(new LexerInputState(cb)), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
+	      inputState(new LexerInputState(cb)), commitToPath(false), tabsize(8) {
 	}
 	CharScanner(InputBuffer* cb, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(new LexerInputState(cb)), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
+	      inputState(new LexerInputState(cb)), commitToPath(false), tabsize(8) {
 	}
 	CharScanner(const LexerSharedInputState& state, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(state), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
+	      inputState(state), commitToPath(false), tabsize(8) {
 	}
 	virtual ~CharScanner() {}
 
@@ -1171,8 +1169,10 @@ public:
 		consumeUntil(tokenSet);
 	}
 	void consume() {
+		int c = inputBuffer->LA(1);
+		if (c != ' ')
+			lastnonspacetoken = c;
 		if (guessing == 0) {
-			int c = inputBuffer->LA(1);
 			if (saveConsumedInput)
 				text += static_cast<char>(c);
 			if (c == '\t')
@@ -1311,8 +1311,6 @@ public:
 		throw SemanticException(predicate);
 	}
 	bool failed = false;
-	int guessing = 0;
-
 	virtual bool getCaseSensitive() const { return caseSensitive; }
 	virtual void setCaseSensitive(bool t) { caseSensitive = t; }
 	virtual bool getCaseSensitiveLiterals() const = 0;
@@ -1378,7 +1376,7 @@ public:
 			ttype = (*i).second;
 		return ttype;
 	}
-	virtual int toLower(int c) const { return c == EOF_CHAR ? EOF_CHAR : std::tolower(c); }
+	int toLower(int c) const { return c == EOF_CHAR ? EOF_CHAR : std::tolower(c); }
 	virtual void uponEOF() {}
 
 	static const int EOF_CHAR = EOF;
@@ -1393,11 +1391,19 @@ protected:
 	// pool of tokens of the thread of the scanner
 	Token::FreeTokens::List& tokenPool = Token::FreeTokens::local();
 	LexerSharedInputState inputState;
-	InputBuffer* inputBuffer;
+
+	// the input of the input state, kept so that access does not go through the input state
+	InputBuffer* inputBuffer = &inputState->getInput();
+
+	// the depth of guessing (syntactic predicates)
+	int guessing = 0;
 	bool commitToPath;
 	int tabsize;
 
-	virtual RefToken makeToken(int t) {
+	// the last consumed character that is not a space
+	int lastnonspacetoken = 0;
+
+	RefToken makeToken(int t) {
 		RefToken tok(Token::create(tokenPool, t));
 		tok->column = inputState->tokenStartColumn;
 		tok->line = inputState->tokenStartLine;
@@ -1558,8 +1564,8 @@ private:
 
 class alignas(128) ParserInputState {
 public:
-	ParserInputState(TokenBuffer* in) : guessing(0), filename(), input(in), inputResponsible(true) {}
-	ParserInputState(TokenBuffer& in) : guessing(0), filename(""), input(&in), inputResponsible(false) {}
+	ParserInputState(TokenBuffer* in) : filename(), input(in), inputResponsible(true) {}
+	ParserInputState(TokenBuffer& in) : filename(""), input(&in), inputResponsible(false) {}
 	virtual ~ParserInputState() {
 		if (inputResponsible)
 			delete input;
@@ -1568,10 +1574,8 @@ public:
 	TokenBuffer& getInput() { return *input; }
 	void reset() {
 		input->reset();
-		guessing = 0;
 	}
 
-	int guessing;
 	std::string filename;
 
 private:
@@ -1597,7 +1601,10 @@ public:
 	virtual const RefToken& LT(unsigned int i) = 0;
 	virtual std::string getFilename() const { return inputState->filename; }
 	virtual void setFilename(const std::string& f) { inputState->filename = f; }
-	virtual void setInputState(ParserSharedInputState state) { inputState = state; }
+	virtual void setInputState(ParserSharedInputState state) {
+		inputState = state;
+		tokens = &inputState->getInput();
+	}
 	virtual ParserSharedInputState getInputState() const { return inputState; }
 	virtual void consume() = 0;
 	virtual void consumeUntil(int tokenType) {
@@ -1630,8 +1637,6 @@ public:
 	 * Outside of guessing, failures throw as usual.
 	 */
 	bool failed = false;
-	int guessing = 0;
-
 	/// flag failures outside of guessing too, for rules that handle them with the failed flag
 	bool failSoftly = false;
 
@@ -1701,15 +1706,18 @@ public:
 		return true;
 	}
 	/// for rules called from user code, which expects an exception for a failed guess
-	void throwIfFailed() {
-		if (failed) {
-			failed = false;
-			throw RecognitionException("syntactic predicate failed");
-		}
+	ANTLR_ALWAYS_INLINE void throwIfFailed() {
+		if (failed)
+			throwFailed();
+	}
+	/// the exception of throwIfFailed(), apart from its check
+	[[noreturn]] ANTLR_NOINLINE void throwFailed() {
+		failed = false;
+		throw RecognitionException("syntactic predicate failed");
 	}
 
-	virtual unsigned int mark() { return inputState->getInput().mark(); }
-	virtual void rewind(unsigned int pos) { inputState->getInput().rewind(pos); }
+	unsigned int mark() { return tokens->mark(); }
+	void rewind(unsigned int pos) { tokens->rewind(pos); }
 	virtual void recover(const RecognitionException&, const BitSet& tokenSet) {
 		consume();
 		consumeUntil(tokenSet);
@@ -1734,6 +1742,13 @@ public:
 protected:
 	ParserSharedInputState inputState;
 
+	// the token buffer of the input state, kept so that access does not go through the input state
+	TokenBuffer* tokens = &inputState->getInput();
+
+public:
+	// the depth of guessing (syntactic predicates)
+	int guessing = 0;
+
 private:
 	Parser(const Parser&);
 	const Parser& operator=(const Parser&);
@@ -1745,9 +1760,9 @@ public:
 	LLkParser(TokenBuffer& tokenBuf, int k_) : Parser(tokenBuf), k(k_) {}
 	LLkParser(TokenStream& lexer, int k_) : Parser(new TokenBuffer(lexer)), k(k_) {}
 
-	virtual void consume() { inputState->getInput().consume(); }
-	ANTLR_ALWAYS_INLINE int LA(unsigned int i) final { return inputState->getInput().LA(i); }
-	const RefToken& LT(unsigned int i) final { return inputState->getInput().LT(i); }
+	virtual void consume() { tokens->consume(); }
+	ANTLR_ALWAYS_INLINE int LA(unsigned int i) final { return tokens->LA(i); }
+	const RefToken& LT(unsigned int i) final { return tokens->LT(i); }
 
 protected:
 	int k;
