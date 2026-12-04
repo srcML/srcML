@@ -156,7 +156,7 @@ public:
         antlr::InputBuffer& input = inputState->getInput();
         do {
             const unsigned int available = input.entries();
-            const int* chars = input.data();
+            const unsigned char* chars = input.data();
             unsigned int n = 0;
             while (n < available && isPlainCharacter(chars[n]))
                 ++n;

@@ -445,7 +445,7 @@ inline void TokenRefCount<T>::release(Token* p) {
 template <class T>
 ANTLR_ALWAYS_INLINE void TokenRefCount<T>::releaseInline() {
 	Token* p = ptr;
-	ptr = 0;
+	ptr = nullptr;
 	if (p && !(p->refCount & Token::IMMORTAL) && --p->refCount == 0)
 		Token::destroyInline(p);
 }
@@ -767,34 +767,54 @@ struct SpareStorage {
 template <class T>
 class CircularQueue {
 public:
+	// the tokens of a unit start with room for the compaction, so the storage does not grow again for each unit, and
+	// the characters with the room the last unit grew to, from the storage of the queue of the last unit of the thread
 	CircularQueue() : storage(), m_offset(0) {
-		SpareStorage<T>::take(storage, 2 * OFFSET_MAX_RESIZE);
+		if constexpr (!std::is_same<T, unsigned char>::value)
+			SpareStorage<T>::take(storage, 2 * OFFSET_MAX_RESIZE);
+		else
+			SpareStorage<T>::take(storage, 0);
 	}
 	~CircularQueue() {
 		SpareStorage<T>::give(storage);
 	}
 
 	void clear() {
+		m_base += storage.size();
 		m_offset = 0;
 		storage.clear();
 	}
 	const T& elementAt(size_t idx) const { return storage[idx + m_offset]; }
+	size_t position(size_t idx) const { return m_base + m_offset + idx; }
+	T& elementAt(size_t idx) { return storage[idx + m_offset]; }
 	const T* data() const { return storage.data() + m_offset; }
+	T* data() { return storage.data() + m_offset; }
+	T& back() { return storage.back(); }
+	// the characters are cleared once all are removed, but the tokens, which are mostly moved out, are removed with
+	// the compaction before an append, so they are not destroyed one at a time
 	void removeFirst() {
-		if (++m_offset == storage.size())
+		if (++m_offset == storage.size() && std::is_same<T, unsigned char>::value)
 			clear();
 	}
 	void removeItems(size_t nb) {
 		if (nb > entries())
 			nb = entries();
 		m_offset += nb;
-		if (m_offset == storage.size())
+		if (m_offset == storage.size() && std::is_same<T, unsigned char>::value)
 			clear();
 	}
 	// Capture the value before compaction, including when it refers to this queue.
-	void append(T t) { compactForAppend(); storage.push_back(std::move(t)); }
+	void append(T t) {
+		compactForAppend();
+		reserveFor(1);
+		storage.push_back(std::move(t));
+	}
 	template <class It>
-	void append(It first, It last) { compactForAppend(); storage.insert(storage.end(), first, last); }
+	void append(It first, It last) {
+		compactForAppend();
+		reserveFor(static_cast<size_t>(std::distance(first, last)));
+		storage.insert(storage.end(), first, last);
+	}
 	size_t entries() const { return storage.size() - m_offset; }
 
 private:
@@ -802,12 +822,23 @@ private:
 	void compactForAppend() {
 		if (m_offset >= OFFSET_MAX_RESIZE) {
 			storage.erase(storage.begin(), storage.begin() + m_offset);
+			m_base += m_offset;
 			m_offset = 0;
 		}
 	}
-	static const size_t OFFSET_MAX_RESIZE = 5000;
+	// room past the characters, so a fixed-size read of token text that starts in them stays in the storage
+	static constexpr size_t SLACK = std::is_same<T, unsigned char>::value ? 32 : 0;
+	void reserveFor(size_t n) {
+		if (SLACK && storage.size() + n + SLACK > storage.capacity())
+			storage.reserve(std::max(2 * storage.capacity(), storage.size() + n + SLACK));
+	}
+	// the tokens compact sooner than the characters, so their storage stays small
+	static const size_t OFFSET_MAX_RESIZE = std::is_same<T, unsigned char>::value ? 5000 : 512;
 	std::vector<T> storage;
 	size_t m_offset;
+
+	// the number of elements before the storage, from clears and compactions
+	size_t m_base = 0;
 
 	CircularQueue(const CircularQueue&);
 	const CircularQueue& operator=(const CircularQueue&);
@@ -822,6 +853,7 @@ public:
 		nMarkers = 0;
 		markerOffset = 0;
 		queue.clear();
+		eofCount = 0;
 	}
 	void commit() { nMarkers--; }
 	void consume() {
@@ -830,8 +862,13 @@ public:
 		else
 			queue.removeFirst();
 	}
-	// Buffered characters are contiguous until fill() or consume() changes the queue.
-	const int* data() const { return queue.data() + markerOffset; }
+	// Buffered characters are contiguous until fill() or consume() changes the queue. The end of the input is a 0,
+	// which LA() reports as EOF.
+	const unsigned char* data() const { return queue.data() + markerOffset; }
+
+	// the characters from LT(1) in the source of the unit, when the source is kept for as long as the tokens and its
+	// characters are the characters of the queue, or null
+	const unsigned char* sourceText() const { return source ? source + queue.position(markerOffset) : nullptr; }
 	void consume(unsigned int count) {
 		if (nMarkers > 0)
 			markerOffset += count;
@@ -840,13 +877,20 @@ public:
 	}
 	virtual void fill(unsigned int amount) {
 		while (queue.entries() < amount + markerOffset)
-			queue.append(getChar());
+			append(getChar());
 	}
 	virtual int getChar() = 0;
 	int LA(unsigned int i) {
 		if (queue.entries() < i + markerOffset)
-			fill(i);
-		return queue.elementAt(markerOffset + i - 1);
+			fillMore(i);
+
+		// past the end of the input, which is a 0
+		const size_t pos = markerOffset + i - 1;
+		const int c = queue.elementAt(pos);
+		if (c == 0 && pos + eofCount >= queue.entries())
+			return EOF;
+
+		return c;
 	}
 	unsigned int mark() {
 		nMarkers++;
@@ -860,9 +904,29 @@ public:
 	unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
 
 protected:
+	// fill(), out of the code of lookahead
+	ANTLR_NOINLINE ANTLR_PRESERVE_MOST void fillMore(unsigned int amount) { fill(amount); }
+
+	// a character, or the end of the input, which is stored as a 0 at the end of the characters
+	void append(int c) {
+		if (c == EOF) {
+			queue.append(static_cast<unsigned char>(0));
+			++eofCount;
+		} else {
+			queue.append(static_cast<unsigned char>(c));
+		}
+	}
+
 	unsigned int nMarkers;
 	unsigned int markerOffset;
-	CircularQueue<int> queue;
+	// the source of the unit for the characters of the queue, as the character at position p of all the characters the
+	// queue has had is source[p], or null
+	const unsigned char* source = nullptr;
+	CircularQueue<unsigned char> queue;
+
+	// the number of ends of the input appended to the end of the queue, which are after all the characters, so once
+	// consuming removes all the characters, all that remain are ends of the input even when this is more
+	unsigned int eofCount = 0;
 
 private:
 	InputBuffer(const InputBuffer& other);
@@ -1021,12 +1085,11 @@ public:
 		std::memcpy(chars + count, s.data(), s.size());
 		count += s.size();
 	}
-	// InputBuffer stores decoded bytes as ints (with a separate EOF value).
-	void append(const int* first, size_t n) {
+	// the decoded bytes of an InputBuffer
+	void append(const unsigned char* first, size_t n) {
 		if (count + n > capacity)
 			grow(count + n);
-		for (size_t i = 0; i < n; ++i)
-			chars[count + i] = static_cast<char>(first[i]);
+		std::memcpy(chars + count, first, n);
 		count += n;
 	}
 	void pop_back() { --count; }

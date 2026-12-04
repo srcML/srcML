@@ -116,7 +116,7 @@ private:
         unsigned int n = 1;
         for (;;) {
             const unsigned int available = input.entries();
-            const int* chars = input.data();
+            const unsigned char* chars = input.data();
             while (n < available && isNameChar(chars[n]))
                 ++n;
             if (n < available)
@@ -124,7 +124,7 @@ private:
             // Refill can reallocate the queue, so reacquire its pointer above.
             input.LA(n + 1);
         }
-        const int* chars = input.data();
+        const unsigned char* chars = input.data();
         const int after = chars[n];
         if (after == '"' || after == '\'')
             return KeywordLexer::nextToken();
@@ -183,14 +183,14 @@ private:
         unsigned int n = 1;
         for (;;) {
             const unsigned int available = input.entries();
-            const int* chars = input.data();
+            const unsigned char* chars = input.data();
             while (n < available && chars[n] >= '0' && chars[n] <= '9')
                 ++n;
             if (n < available)
                 break;
             input.LA(n + 1);
         }
-        const int* chars = input.data();
+        const unsigned char* chars = input.data();
         const int after = chars[n];
         if (isNameChar(after) || after == '.' || after == '\'' || after == '"')
             return KeywordLexer::nextToken();
@@ -254,7 +254,7 @@ private:
         bool hasTab = false;
         for (;;) {
             const unsigned int available = input.entries();
-            const int* chars = input.data();
+            const unsigned char* chars = input.data();
             while (n < available && (chars[n] == ' ' || chars[n] == '\t')) {
                 if (chars[n] == '\t') {
                     column = (((column - 1) / getTabSize()) + 1) * getTabSize() + 1;
