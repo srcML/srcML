@@ -102,7 +102,7 @@ private:
     void genLineNo(const TokenRef& t);
     void genLineNo2();
     std::string convertJavaToCppString(const std::string& lit, bool isCharLiteral);
-    void genAlt(Alternative* alt, AlternativeBlock* blk);
+    void genAlt(Alternative* alt, AlternativeBlock* blk, bool predicted = false);
     void genBitsets(std::vector<BitSet>& bitsetList, int maxVocabulary, const std::string& prefix);
     void genBitsetsHeader(std::vector<BitSet>& bitsetList, int maxVocabulary);
     void genBlockFinish(const CppBlockFinishingInfo& howToFinish, const std::string& noViableAction);
@@ -182,6 +182,10 @@ private:
     bool inHandlerLambda = false;
     // parsers report failed guesses with a flag instead of an exception
     bool flagFailures = false;
+
+    // the token being generated is the first of an alternative entered only after its lookahead matched, so the
+    // token is already known
+    bool tokenPredicted = false;
     bool genAST = false;
     bool saveText = false;
     bool genHashLines = true;

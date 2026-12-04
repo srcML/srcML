@@ -595,7 +595,9 @@ void CppCodeGenerator::gen(CharLiteralElement* atom) {
     if (!saveText || atom->getAutoGenType() == AUTO_GEN_BANG)
         println("_saveIndex = text.length();");
 
-    if (flagFailures) {
+    if (tokenPredicted && flagFailures) {
+        println("consume();");
+    } else if (flagFailures) {
         print(atom->not_ ? "if (!matchNotOrFail(" : "if (!matchOrFail(");
         _print(convertJavaToCppString(atom->atomText, true));
         _println(" /* charlit */ )) " + failReturn());
@@ -932,7 +934,7 @@ void CppCodeGenerator::gen(ZeroOrMoreBlock* blk) {
     currentASTResult = saveCurrentASTResult;
 }
 
-void CppCodeGenerator::genAlt(Alternative* alt, AlternativeBlock* blk) {
+void CppCodeGenerator::genAlt(Alternative* alt, AlternativeBlock* blk, bool predicted) {
     bool savegenAST = genAST;
     genAST = genAST && alt->getAutoGen();
 
@@ -948,8 +950,20 @@ void CppCodeGenerator::genAlt(Alternative* alt, AlternativeBlock* blk) {
     }
 
     AlternativeElement* elem = alt->head;
+
+    // a token that starts a predicted alternative is the token of the lookahead
+    auto first = dynamic_cast<GrammarAtom*>(elem);
+    tokenPredicted = predicted && grammar->isParser() && grammar->maxk == 1 && first && !first->not_
+                     && (dynamic_cast<TokenRefElement*>(elem) || dynamic_cast<StringLiteralElement*>(elem));
+
+    // as is a character that starts a predicted alternative of a lexer
+    if (predicted && grammar->isLexer() && grammar->maxk == 1 && first && !first->not_
+        && dynamic_cast<CharLiteralElement*>(elem))
+        tokenPredicted = true;
+
     while (!dynamic_cast<BlockEndElement*>(elem)) {
         elem->generate();
+        tokenPredicted = false;
         elem = elem->next;
     }
 
@@ -1494,7 +1508,7 @@ CppBlockFinishingInfo CppCodeGenerator::genCommonBlock(AlternativeBlock* blk, bo
                 genCases(p.fset);
                 println("{");
                 tabs++;
-                genAlt(alt, blk);
+                genAlt(alt, blk, true);
                 println("break;");
                 tabs--;
                 println("}");
@@ -1586,7 +1600,7 @@ CppBlockFinishingInfo CppCodeGenerator::genCommonBlock(AlternativeBlock* blk, bo
 
             nIF++;
             tabs++;
-            genAlt(alt, blk);
+            genAlt(alt, blk, !unpredicted);
             tabs--;
             println("}");
         }
@@ -2298,10 +2312,13 @@ void CppCodeGenerator::genMatchUsingAtomTokenType(GrammarAtom* atom) {
     }
 
     std::string s = astArgs + getValueString(atom->getType());
-    if (flagFailures)
+    if (tokenPredicted && flagFailures && atom->atomText != "EOF") {
+        println("consume();");
+    } else if (flagFailures) {
         println("if (!" + std::string(atom->not_ ? "matchNotOrFail(" : "matchOrFail(") + s + ")) " + failReturn());
-    else
+    } else {
         println((atom->not_ ? "matchNot(" : "match(") + s + ");");
+    }
 }
 
 void CppCodeGenerator::genNextToken() {
@@ -3106,7 +3123,7 @@ bool CppCodeGenerator::genPredicateDispatch(AlternativeBlock* blk, bool createdL
         println(altLabel(static_cast<int>(j)) + ":");
         println("{");
         tabs++;
-        genAlt(alts[j], blk);
+        genAlt(alts[j], blk, true);
         println("goto " + end + ";");
         tabs--;
         println("}");
