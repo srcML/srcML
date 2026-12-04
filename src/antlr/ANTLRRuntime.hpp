@@ -178,7 +178,7 @@ public:
 		}
 		std::memcpy(buffer, s, 16);
 		if (n > 16)
-			std::memcpy(buffer + 16, s + 16, 8);
+			std::memcpy(buffer + 16, s + 16, 16);
 		buffer[n] = '\0';
 		count = static_cast<uint32_t>(n);
 	}
@@ -300,7 +300,7 @@ private:
 	// without a pointer member, so the text fits in the padding of the token
 	uint32_t count = 0;
 	uint32_t capacity = sizeof(buffer) - 1;
-	char buffer[24];
+	char buffer[32];
 };
 
 /// the token of srcML, with its category and positions, allocated from a pool of deleted tokens
