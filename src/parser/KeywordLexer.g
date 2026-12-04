@@ -31,6 +31,9 @@ header {
     #include <array>
     #include <string>
     #include <string_view>
+    #include <cstring>
+    #include <memory>
+    #include <unordered_map>
     #include <Language.hpp>
     #include <UTF8CharBuffer.hpp>
     #include <ANTLRRuntime.hpp>
@@ -1165,11 +1168,18 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
         { "ZIP_LISTS"    , CMAKE_ZIP_LISTS   , LANGUAGE_CMAKE },
    };
 
-    // fill up the literals for the language that we are parsing
-    for (unsigned int i = 0; i < (sizeof(keyword_map) / sizeof(keyword_map[0])); ++i)
-        if (inLanguage(keyword_map[i].language)) {
-            addLiteral(keyword_map[i].text, keyword_map[i].token);
-        }
+    // the literals of the language, built for the first lexer of the language in a thread and shared after, so
+    // the table stays in the cache from unit to unit
+    static thread_local std::unordered_map<int, std::unique_ptr<LiteralTable>> tables;
+    std::unique_ptr<LiteralTable>& table = tables[getLanguage()];
+    if (!table) {
+        table = std::make_unique<LiteralTable>();
+        for (unsigned int i = 0; i < (sizeof(keyword_map) / sizeof(keyword_map[0])); ++i)
+            if (inLanguage(keyword_map[i].language)) {
+                table->add(keyword_map[i].text, keyword_map[i].token);
+            }
+    }
+    sharedLiteralTable = table.get();
 }
 
 private:
@@ -1177,27 +1187,67 @@ private:
 
     // keywords of the language in an open-addressed hash table, with an empty entry ending a probe
     static constexpr std::size_t LITERAL_TABLE_SIZE = 1024;
-    struct Literal { std::string_view text; int token; };
-    std::array<Literal, LITERAL_TABLE_SIZE> literalTable{};
+
+    struct Literal { const char* text = nullptr; uint8_t size = 0; int16_t token = 0; };
+
+    struct LiteralTable {
+        std::array<Literal, LITERAL_TABLE_SIZE> literals{};
+        std::size_t maxSize = 0;
+
+        void add(std::string_view name, int token) {
+            std::size_t i = literalHash(name);
+            while (literals[i].text && std::string_view(literals[i].text, literals[i].size) != name)
+                i = (i + 1) & (LITERAL_TABLE_SIZE - 1);
+            literals[i] = { name.data(), static_cast<uint8_t>(name.size()), static_cast<int16_t>(token) };
+            maxSize = std::max(maxSize, name.size());
+        }
+    };
+
+    const LiteralTable* sharedLiteralTable = nullptr;
 
     static std::size_t literalHash(std::string_view name) {
         return (static_cast<unsigned char>(name[0]) * 31u + static_cast<unsigned char>(name[name.size() / 2]) * 7u
               + static_cast<unsigned char>(name.back()) + name.size() * 131u) & (LITERAL_TABLE_SIZE - 1);
     }
 
-    void addLiteral(std::string_view name, int token) {
-        std::size_t i = literalHash(name);
-        while (!literalTable[i].text.empty() && literalTable[i].text != name)
-            i = (i + 1) & (LITERAL_TABLE_SIZE - 1);
-        literalTable[i] = { name, token };
+    static bool sameText(const char* a, const char* b, std::size_t n) {
+        if (n >= 8) {
+            if (n > 16)
+                return std::memcmp(a, b, n) == 0;
+            uint64_t a1, a2, b1, b2;
+            std::memcpy(&a1, a, 8);
+            std::memcpy(&a2, a + n - 8, 8);
+            std::memcpy(&b1, b, 8);
+            std::memcpy(&b2, b + n - 8, 8);
+            return ((a1 ^ b1) | (a2 ^ b2)) == 0;
+        }
+        if (n >= 4) {
+            uint32_t a1, a2, b1, b2;
+            std::memcpy(&a1, a, 4);
+            std::memcpy(&a2, a + n - 4, 4);
+            std::memcpy(&b1, b, 4);
+            std::memcpy(&b2, b + n - 4, 4);
+            return ((a1 ^ b1) | (a2 ^ b2)) == 0;
+        }
+        if (n >= 2) {
+            uint16_t a1, a2, b1, b2;
+            std::memcpy(&a1, a, 2);
+            std::memcpy(&a2, a + n - 2, 2);
+            std::memcpy(&b1, b, 2);
+            std::memcpy(&b2, b + n - 2, 2);
+            return ((a1 ^ b1) | (a2 ^ b2)) == 0;
+        }
+        return n == 0 || a[0] == b[0];
     }
 
     int findLiteral(std::string_view name, int ttype) const {
-        if (name.empty())
+        if (name.empty() || name.size() > sharedLiteralTable->maxSize)
             return ttype;
-        for (std::size_t i = literalHash(name); !literalTable[i].text.empty(); i = (i + 1) & (LITERAL_TABLE_SIZE - 1))
-            if (literalTable[i].text == name)
-                return literalTable[i].token;
+        for (std::size_t i = literalHash(name); sharedLiteralTable->literals[i].text; i = (i + 1) & (LITERAL_TABLE_SIZE - 1)) {
+            const Literal& literal = sharedLiteralTable->literals[i];
+            if (literal.size == name.size() && sameText(literal.text, name.data(), name.size()))
+                return literal.token;
+        }
         return ttype;
     }
 public:
