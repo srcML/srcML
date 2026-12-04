@@ -304,7 +304,6 @@ private:
 	char buffer[32];
 };
 
-/// the token of srcML, with its category and positions, allocated from a pool of deleted tokens
 class Token {
 public:
 	static const int MIN_USER_TYPE = 4;
@@ -411,6 +410,9 @@ public:
 	/** token category */
 	int8_t category = -1;
 
+	/** a shared space is before the token, which the token buffer keeps instead of the space token */
+	bool leadingSpace = false;
+
 	/** start and end positions */
 	int line = 0;
 	int column = 0;
@@ -445,7 +447,7 @@ inline void TokenRefCount<T>::release(Token* p) {
 template <class T>
 ANTLR_ALWAYS_INLINE void TokenRefCount<T>::releaseInline() {
 	Token* p = ptr;
-	ptr = 0;
+	ptr = nullptr;
 	if (p && !(p->refCount & Token::IMMORTAL) && --p->refCount == 0)
 		Token::destroyInline(p);
 }
@@ -767,34 +769,54 @@ struct SpareStorage {
 template <class T>
 class CircularQueue {
 public:
+	// the tokens of a unit start with room for the compaction, so the storage does not grow again for each unit, and
+	// the characters with the room the last unit grew to, from the storage of the queue of the last unit of the thread
 	CircularQueue() : storage(), m_offset(0) {
-		SpareStorage<T>::take(storage, 2 * OFFSET_MAX_RESIZE);
+		if constexpr (!std::is_same<T, unsigned char>::value)
+			SpareStorage<T>::take(storage, 2 * OFFSET_MAX_RESIZE);
+		else
+			SpareStorage<T>::take(storage, 0);
 	}
 	~CircularQueue() {
 		SpareStorage<T>::give(storage);
 	}
 
 	void clear() {
+		m_base += storage.size();
 		m_offset = 0;
 		storage.clear();
 	}
 	const T& elementAt(size_t idx) const { return storage[idx + m_offset]; }
+	size_t position(size_t idx) const { return m_base + m_offset + idx; }
+	T& elementAt(size_t idx) { return storage[idx + m_offset]; }
 	const T* data() const { return storage.data() + m_offset; }
+	T* data() { return storage.data() + m_offset; }
+	T& back() { return storage.back(); }
+	// the characters are cleared once all are removed, but the tokens, which are mostly moved out, are removed with
+	// the compaction before an append, so they are not destroyed one at a time
 	void removeFirst() {
-		if (++m_offset == storage.size())
+		if (++m_offset == storage.size() && std::is_same<T, unsigned char>::value)
 			clear();
 	}
 	void removeItems(size_t nb) {
 		if (nb > entries())
 			nb = entries();
 		m_offset += nb;
-		if (m_offset == storage.size())
+		if (m_offset == storage.size() && std::is_same<T, unsigned char>::value)
 			clear();
 	}
 	// Capture the value before compaction, including when it refers to this queue.
-	void append(T t) { compactForAppend(); storage.push_back(std::move(t)); }
+	void append(T t) {
+		compactForAppend();
+		reserveFor(1);
+		storage.push_back(std::move(t));
+	}
 	template <class It>
-	void append(It first, It last) { compactForAppend(); storage.insert(storage.end(), first, last); }
+	void append(It first, It last) {
+		compactForAppend();
+		reserveFor(static_cast<size_t>(std::distance(first, last)));
+		storage.insert(storage.end(), first, last);
+	}
 	size_t entries() const { return storage.size() - m_offset; }
 
 private:
@@ -802,12 +824,23 @@ private:
 	void compactForAppend() {
 		if (m_offset >= OFFSET_MAX_RESIZE) {
 			storage.erase(storage.begin(), storage.begin() + m_offset);
+			m_base += m_offset;
 			m_offset = 0;
 		}
 	}
-	static const size_t OFFSET_MAX_RESIZE = 5000;
+	// room past the characters, so a fixed-size read of token text that starts in them stays in the storage
+	static constexpr size_t SLACK = std::is_same<T, unsigned char>::value ? 32 : 0;
+	void reserveFor(size_t n) {
+		if (SLACK && storage.size() + n + SLACK > storage.capacity())
+			storage.reserve(std::max(2 * storage.capacity(), storage.size() + n + SLACK));
+	}
+	// the tokens compact sooner than the characters, so their storage stays small
+	static const size_t OFFSET_MAX_RESIZE = std::is_same<T, unsigned char>::value ? 5000 : 512;
 	std::vector<T> storage;
 	size_t m_offset;
+
+	// the number of elements before the storage, from clears and compactions
+	size_t m_base = 0;
 
 	CircularQueue(const CircularQueue&);
 	const CircularQueue& operator=(const CircularQueue&);
@@ -822,6 +855,7 @@ public:
 		nMarkers = 0;
 		markerOffset = 0;
 		queue.clear();
+		eofCount = 0;
 	}
 	void commit() { nMarkers--; }
 	void consume() {
@@ -830,8 +864,13 @@ public:
 		else
 			queue.removeFirst();
 	}
-	// Buffered characters are contiguous until fill() or consume() changes the queue.
-	const int* data() const { return queue.data() + markerOffset; }
+	// Buffered characters are contiguous until fill() or consume() changes the queue. The end of the input is a 0,
+	// which LA() reports as EOF.
+	const unsigned char* data() const { return queue.data() + markerOffset; }
+
+	// the characters from LT(1) in the source of the unit, when the source is kept for as long as the tokens and its
+	// characters are the characters of the queue, or null
+	const unsigned char* sourceText() const { return source ? source + queue.position(markerOffset) : nullptr; }
 	void consume(unsigned int count) {
 		if (nMarkers > 0)
 			markerOffset += count;
@@ -840,13 +879,20 @@ public:
 	}
 	virtual void fill(unsigned int amount) {
 		while (queue.entries() < amount + markerOffset)
-			queue.append(getChar());
+			append(getChar());
 	}
 	virtual int getChar() = 0;
 	int LA(unsigned int i) {
 		if (queue.entries() < i + markerOffset)
-			fill(i);
-		return queue.elementAt(markerOffset + i - 1);
+			fillMore(i);
+
+		// past the end of the input, which is a 0
+		const size_t pos = markerOffset + i - 1;
+		const int c = queue.elementAt(pos);
+		if (c == 0 && pos + eofCount >= queue.entries())
+			return EOF;
+
+		return c;
 	}
 	unsigned int mark() {
 		nMarkers++;
@@ -860,9 +906,29 @@ public:
 	unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
 
 protected:
+	// fill(), out of the code of lookahead
+	ANTLR_NOINLINE ANTLR_PRESERVE_MOST void fillMore(unsigned int amount) { fill(amount); }
+
+	// a character, or the end of the input, which is stored as a 0 at the end of the characters
+	void append(int c) {
+		if (c == EOF) {
+			queue.append(static_cast<unsigned char>(0));
+			++eofCount;
+		} else {
+			queue.append(static_cast<unsigned char>(c));
+		}
+	}
+
 	unsigned int nMarkers;
 	unsigned int markerOffset;
-	CircularQueue<int> queue;
+	// the source of the unit for the characters of the queue, as the character at position p of all the characters the
+	// queue has had is source[p], or null
+	const unsigned char* source = nullptr;
+	CircularQueue<unsigned char> queue;
+
+	// the number of ends of the input appended to the end of the queue, which are after all the characters, so once
+	// consuming removes all the characters, all that remain are ends of the input even when this is more
+	unsigned int eofCount = 0;
 
 private:
 	InputBuffer(const InputBuffer& other);
@@ -885,13 +951,13 @@ private:
 class alignas(128) LexerInputState {
 public:
 	LexerInputState(InputBuffer* inbuf)
-	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), guessing(0), filename(""), input(inbuf),
+	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), filename(""), input(inbuf),
 	      inputResponsible(true) {}
 	LexerInputState(InputBuffer& inbuf)
-	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), guessing(0), filename(""), input(&inbuf),
+	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), filename(""), input(&inbuf),
 	      inputResponsible(false) {}
 	LexerInputState(std::istream& in)
-	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), guessing(0), filename(""), input(new CharBuffer(in)),
+	    : column(1), line(1), tokenStartColumn(1), tokenStartLine(1), filename(""), input(new CharBuffer(in)),
 	      inputResponsible(true) {}
 	virtual ~LexerInputState() {
 		if (inputResponsible)
@@ -903,7 +969,6 @@ public:
 		line = 1;
 		tokenStartColumn = 1;
 		tokenStartLine = 1;
-		guessing = 0;
 		input->reset();
 	}
 	void setPosition(int line_, int column_) {
@@ -916,7 +981,6 @@ public:
 	int line;
 	int tokenStartColumn;
 	int tokenStartLine;
-	int guessing;
 	std::string filename;
 
 private:
@@ -1021,12 +1085,11 @@ public:
 		std::memcpy(chars + count, s.data(), s.size());
 		count += s.size();
 	}
-	// InputBuffer stores decoded bytes as ints (with a separate EOF value).
-	void append(const int* first, size_t n) {
+	// the decoded bytes of an InputBuffer
+	void append(const unsigned char* first, size_t n) {
 		if (count + n > capacity)
 			grow(count + n);
-		for (size_t i = 0; i < n; ++i)
-			chars[count + i] = static_cast<char>(first[i]);
+		std::memcpy(chars + count, first, n);
 		count += n;
 	}
 	void pop_back() { --count; }
@@ -1074,15 +1137,15 @@ class alignas(128) CharScanner : public TokenStream {
 public:
 	CharScanner(InputBuffer& cb, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(new LexerInputState(cb)), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
+	      inputState(new LexerInputState(cb)), commitToPath(false), tabsize(8) {
 	}
 	CharScanner(InputBuffer* cb, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(new LexerInputState(cb)), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
+	      inputState(new LexerInputState(cb)), commitToPath(false), tabsize(8) {
 	}
 	CharScanner(const LexerSharedInputState& state, bool case_sensitive)
 	    : saveConsumedInput(true), caseSensitive(case_sensitive), literals(CharScannerLiteralsLess(this)),
-	      inputState(state), inputBuffer(&inputState->getInput()), commitToPath(false), tabsize(8) {
+	      inputState(state), commitToPath(false), tabsize(8) {
 	}
 	virtual ~CharScanner() {}
 
@@ -1106,8 +1169,10 @@ public:
 		consumeUntil(tokenSet);
 	}
 	void consume() {
+		int c = inputBuffer->LA(1);
+		if (c != ' ')
+			lastnonspacetoken = c;
 		if (guessing == 0) {
-			int c = inputBuffer->LA(1);
 			if (saveConsumedInput)
 				text += static_cast<char>(c);
 			if (c == '\t')
@@ -1246,8 +1311,6 @@ public:
 		throw SemanticException(predicate);
 	}
 	bool failed = false;
-	int guessing = 0;
-
 	virtual bool getCaseSensitive() const { return caseSensitive; }
 	virtual void setCaseSensitive(bool t) { caseSensitive = t; }
 	virtual bool getCaseSensitiveLiterals() const = 0;
@@ -1313,7 +1376,7 @@ public:
 			ttype = (*i).second;
 		return ttype;
 	}
-	virtual int toLower(int c) const { return c == EOF_CHAR ? EOF_CHAR : std::tolower(c); }
+	int toLower(int c) const { return c == EOF_CHAR ? EOF_CHAR : std::tolower(c); }
 	virtual void uponEOF() {}
 
 	static const int EOF_CHAR = EOF;
@@ -1328,11 +1391,19 @@ protected:
 	// pool of tokens of the thread of the scanner
 	Token::FreeTokens::List& tokenPool = Token::FreeTokens::local();
 	LexerSharedInputState inputState;
-	InputBuffer* inputBuffer;
+
+	// the input of the input state, kept so that access does not go through the input state
+	InputBuffer* inputBuffer = &inputState->getInput();
+
+	// the depth of guessing (syntactic predicates)
+	int guessing = 0;
 	bool commitToPath;
 	int tabsize;
 
-	virtual RefToken makeToken(int t) {
+	// the last consumed character that is not a space
+	int lastnonspacetoken = 0;
+
+	RefToken makeToken(int t) {
 		RefToken tok(Token::create(tokenPool, t));
 		tok->column = inputState->tokenStartColumn;
 		tok->line = inputState->tokenStartLine;
@@ -1393,71 +1464,98 @@ inline void CharScanner::failNoViable() {
 
 /* Parser */
 
+class TokenStreamSelector;
+
 class alignas(128) TokenBuffer {
 public:
-	TokenBuffer(TokenStream& input_) : input(input_), nMarkers(0), markerOffset(0), numToConsume(0) {}
+	TokenBuffer(TokenStream& input_);
 	virtual ~TokenBuffer() {}
 
 	void reset() {
 		nMarkers = 0;
 		markerOffset = 0;
-		numToConsume = 0;
 		queue.clear();
 		la1token = nullptr;
+		syncCursor();
 	}
 	ANTLR_ALWAYS_INLINE int LA(unsigned int i) {
 		// the token at LT(1) is cached until the position changes; its type is read each time, since it may change
 		if (i == 1 && la1token)
 			return la1token->getType();
-		if (numToConsume > 0 || queue.entries() < i + markerOffset)
+		if (static_cast<size_t>(filled - current) < i)
 			fill(i);
-		Token* token = queue.elementAt(markerOffset + i - 1).get();
+		Token* token = current[i - 1].get();
 		if (i == 1)
 			la1token = token;
 		return token->getType();
 	}
 	const RefToken& LT(unsigned int i) {
-		if (numToConsume > 0 || queue.entries() < i + markerOffset)
+		if (static_cast<size_t>(filled - current) < i)
 			fill(i);
-		return queue.elementAt(markerOffset + i - 1);
+		return current[i - 1];
+	}
+	// the token at LT(1), which is being consumed, moved out when no position is marked, since then the buffer removes
+	// it; LA(1) is still read from the token
+	RefToken takeLT1() {
+		if (filled == current)
+			fill(1);
+		la1token = current->get();
+		if (nMarkers > 0)
+			return *current;
+		return std::move(*current);
 	}
 	unsigned int mark() {
-		syncConsume();
 		nMarkers++;
 		return markerOffset;
 	}
 	void rewind(unsigned int mark) {
 		la1token = nullptr;
-		syncConsume();
 		markerOffset = mark;
 		nMarkers--;
+		current = queue.data() + markerOffset;
 	}
-	void consume() { numToConsume++; la1token = nullptr; }
-	unsigned int entries() const { return static_cast<unsigned int>(queue.entries()) - markerOffset; }
+	void consume() {
+		la1token = nullptr;
+		if (nMarkers > 0)
+			markerOffset++;
+		else
+			queue.removeItems(1);
+		if (current != filled)
+			++current;
+	}
+	unsigned int entries() const { return static_cast<unsigned int>(filled - current); }
+	void setSpace(Token* token) { space = token; }
+	Token* la1() const { return la1token; }
+	size_t position(unsigned int i) const { return queue.position(markerOffset + i - 1); }
+	const RefToken* data() const { return current; }
 
 private:
-	void fill(unsigned int amount) {
-		syncConsume();
-		while (queue.entries() < amount + markerOffset)
-			queue.append(input.nextToken());
-	}
-	void syncConsume() {
-		if (numToConsume > 0) {
-			if (nMarkers > 0)
-				markerOffset += numToConsume;
-			else
-				queue.removeItems(numToConsume);
-			numToConsume = 0;
-		}
+	void fill(unsigned int amount);
+	void attachSpace();
+
+	// the cursor of LT(1) and the end of the tokens in the queue, set again when the queue changes its storage
+	void syncCursor() {
+		current = queue.data() + markerOffset;
+		filled = queue.data() + queue.entries();
 	}
 
 protected:
 	TokenStream& input;
+
+	// the input when it is a selector of lexers, which is called directly instead of through its virtual call
+	TokenStreamSelector* selector;
+
+	// the shared space token of the lexer, kept as a flag of the token after it instead of in the buffer
+	Token* space = nullptr;
+
 	unsigned int nMarkers;
 	unsigned int markerOffset;
-	unsigned int numToConsume;
 	Token* la1token = nullptr;
 	CircularQueue<RefToken> queue;
+
+	// the token at LT(1) and the end of the tokens in the queue, so a lookahead is from the cursor
+	RefToken* current = nullptr;
+	RefToken* filled = nullptr;
 
 private:
 	TokenBuffer(const TokenBuffer& other);
@@ -1466,8 +1564,8 @@ private:
 
 class alignas(128) ParserInputState {
 public:
-	ParserInputState(TokenBuffer* in) : guessing(0), filename(), input(in), inputResponsible(true) {}
-	ParserInputState(TokenBuffer& in) : guessing(0), filename(""), input(&in), inputResponsible(false) {}
+	ParserInputState(TokenBuffer* in) : filename(), input(in), inputResponsible(true) {}
+	ParserInputState(TokenBuffer& in) : filename(""), input(&in), inputResponsible(false) {}
 	virtual ~ParserInputState() {
 		if (inputResponsible)
 			delete input;
@@ -1476,10 +1574,8 @@ public:
 	TokenBuffer& getInput() { return *input; }
 	void reset() {
 		input->reset();
-		guessing = 0;
 	}
 
-	int guessing;
 	std::string filename;
 
 private:
@@ -1505,7 +1601,10 @@ public:
 	virtual const RefToken& LT(unsigned int i) = 0;
 	virtual std::string getFilename() const { return inputState->filename; }
 	virtual void setFilename(const std::string& f) { inputState->filename = f; }
-	virtual void setInputState(ParserSharedInputState state) { inputState = state; }
+	virtual void setInputState(ParserSharedInputState state) {
+		inputState = state;
+		tokens = &inputState->getInput();
+	}
 	virtual ParserSharedInputState getInputState() const { return inputState; }
 	virtual void consume() = 0;
 	virtual void consumeUntil(int tokenType) {
@@ -1538,8 +1637,6 @@ public:
 	 * Outside of guessing, failures throw as usual.
 	 */
 	bool failed = false;
-	int guessing = 0;
-
 	/// flag failures outside of guessing too, for rules that handle them with the failed flag
 	bool failSoftly = false;
 
@@ -1609,15 +1706,18 @@ public:
 		return true;
 	}
 	/// for rules called from user code, which expects an exception for a failed guess
-	void throwIfFailed() {
-		if (failed) {
-			failed = false;
-			throw RecognitionException("syntactic predicate failed");
-		}
+	ANTLR_ALWAYS_INLINE void throwIfFailed() {
+		if (failed)
+			throwFailed();
+	}
+	/// the exception of throwIfFailed(), apart from its check
+	[[noreturn]] ANTLR_NOINLINE void throwFailed() {
+		failed = false;
+		throw RecognitionException("syntactic predicate failed");
 	}
 
-	virtual unsigned int mark() { return inputState->getInput().mark(); }
-	virtual void rewind(unsigned int pos) { inputState->getInput().rewind(pos); }
+	unsigned int mark() { return tokens->mark(); }
+	void rewind(unsigned int pos) { tokens->rewind(pos); }
 	virtual void recover(const RecognitionException&, const BitSet& tokenSet) {
 		consume();
 		consumeUntil(tokenSet);
@@ -1642,6 +1742,13 @@ public:
 protected:
 	ParserSharedInputState inputState;
 
+	// the token buffer of the input state, kept so that access does not go through the input state
+	TokenBuffer* tokens = &inputState->getInput();
+
+public:
+	// the depth of guessing (syntactic predicates)
+	int guessing = 0;
+
 private:
 	Parser(const Parser&);
 	const Parser& operator=(const Parser&);
@@ -1653,9 +1760,9 @@ public:
 	LLkParser(TokenBuffer& tokenBuf, int k_) : Parser(tokenBuf), k(k_) {}
 	LLkParser(TokenStream& lexer, int k_) : Parser(new TokenBuffer(lexer)), k(k_) {}
 
-	virtual void consume() { inputState->getInput().consume(); }
-	ANTLR_ALWAYS_INLINE int LA(unsigned int i) final { return inputState->getInput().LA(i); }
-	const RefToken& LT(unsigned int i) final { return inputState->getInput().LT(i); }
+	virtual void consume() { tokens->consume(); }
+	ANTLR_ALWAYS_INLINE int LA(unsigned int i) final { return tokens->LA(i); }
+	const RefToken& LT(unsigned int i) final { return tokens->LT(i); }
 
 protected:
 	int k;
@@ -1751,6 +1858,29 @@ public:
 	void select(TokenStream* stream) { input = stream; }
 	void select(const std::string& sname) { input = getStream(sname); }
 };
+
+inline TokenBuffer::TokenBuffer(TokenStream& input_)
+    : input(input_), selector(dynamic_cast<TokenStreamSelector*>(&input_)), nMarkers(0), markerOffset(0) {}
+
+ANTLR_NOINLINE inline void TokenBuffer::fill(unsigned int amount) {
+	while (queue.entries() < amount + markerOffset) {
+		queue.append(selector ? selector->TokenStreamSelector::nextToken() : input.nextToken());
+
+		if (queue.back().get() == space)
+			attachSpace();
+	}
+	syncCursor();
+}
+
+ANTLR_NOINLINE inline void TokenBuffer::attachSpace() {
+	RefToken next = selector ? selector->TokenStreamSelector::nextToken() : input.nextToken();
+	if (next.get() == space || next->getType() == Token::EOF_TYPE) {
+		queue.append(std::move(next));
+		return;
+	}
+	next->leadingSpace = true;
+	queue.back() = std::move(next);
+}
 
 } // namespace antlr
 
