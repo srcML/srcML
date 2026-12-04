@@ -2401,7 +2401,7 @@ void CppCodeGenerator::genNextToken() {
         genLiteralsTest();
 
     println("_returnToken->setType(_ttype);");
-    println("return _returnToken;");
+    println("return std::move(_returnToken);");
 
     tabs--;
     println("}");
