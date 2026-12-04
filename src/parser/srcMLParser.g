@@ -2670,6 +2670,181 @@ public:
     int declaration_attribute_type_count = 0;
 
     /*
+      parameter_simple_scan
+
+      For parameter in C, the check from the token buffer, without parsing, of parameter_simple_check for a parameter
+      of only names, specifiers, pointers, and a struct or union type, followed by "," or ")", e.g., "const char *s".
+      Returns true with the counts of the check, or false when the check needs the parse.
+    */
+    bool parameter_simple_scan(int& count, int& parts, int& specifiers) {
+
+        if (!inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_OBJECTIVE_C) || inSkippedTokens()
+            || inTransparentMode(MODE_EXPRESSION))
+            return false;
+
+        count = 0;
+        parts = 0;
+        specifiers = 0;
+
+        unsigned int i = 1;
+
+        // the name at position i is the name of the parameter
+        auto name_at = [&](unsigned int pos) {
+            if (LA(pos) != NAME && LA(pos) != MAIN)
+                return false;
+
+            const int after = LA(scan_skip(pos + 1));
+            return after == COMMA || after == RPAREN || after == TERMINATE || after == EQUAL;
+        };
+
+        if (LA(i) == MULTOPS || LA(i) == REFOPS)
+            return false;
+
+        // a single name
+        if (name_at(i)) {
+            const int after = LA(scan_skip(i + 1));
+            if (after != COMMA && after != RPAREN)
+                return false;
+
+            count = 1;
+            return true;
+        }
+
+        // a name before a struct or union type
+        bool name_before = false;
+        if (LA(i) == NAME && (LA(scan_skip(i + 1)) == STRUCT || LA(scan_skip(i + 1)) == UNION || LA(scan_skip(i + 1)) == ENUM)) {
+            if (LA(scan_skip(i + 1)) == ENUM)
+                return false;
+
+            count = 1;
+            name_before = true;
+            i = scan_skip(i + 1);
+        }
+
+        bool last_class = false;
+        bool last_name = false;
+        int iterations = 0;
+        while (true) {
+
+            const int token = LA(i);
+            if (name_at(i) && !(token == NAME && count == specifiers))
+                break;
+
+            switch (token) {
+            case CONST:
+            case VOLATILE:
+            case REGISTER:
+            case RESTRICT:
+            case CRESTRICT:
+                last_class = false;
+                last_name = false;
+                ++specifiers;
+                i = scan_skip(i + 1);
+                break;
+
+            case STRUCT:
+            case UNION: {
+                if (parts != 0)
+                    return false;
+
+                const unsigned int name = scan_skip(i + 1);
+                if (LA(name) != NAME)
+                    return false;
+
+                const unsigned int after = scan_skip(name + 1);
+                const int follow = LA(after);
+                if (follow == PERIOD || follow == TRETURN || follow == DCOLON || follow == LBRACKET
+                    || follow == LPAREN || follow == LCURLY || follow == COLON)
+                    return false;
+
+                last_class = follow != MULTOPS;
+                last_name = false;
+                ++parts;
+                ++count;
+
+                // the struct or union name takes the pointers after it
+                i = after;
+                while (LA(i) == MULTOPS || LA(i) == BLOCKOP)
+                    i = scan_skip(i + 1);
+                break;
+            }
+
+            case MULTOPS:
+                last_class = false;
+                last_name = false;
+                i = scan_skip(i + 1);
+                break;
+
+            // "void" is also a name
+            case NAME:
+            case VOID: {
+                last_class = false;
+                last_name = token == NAME;
+
+                // a name takes the pointers after it
+                unsigned int after = scan_skip(i + 1);
+                const int follow = LA(after);
+                if (follow == PERIOD || follow == TRETURN || follow == DCOLON || follow == LBRACKET
+                    || follow == LPAREN || follow == CUDA)
+                    return false;
+                while (LA(after) == MULTOPS || LA(after) == BLOCKOP)
+                    after = scan_skip(after + 1);
+
+                ++parts;
+                i = after;
+                break;
+            }
+
+            case COMMA:
+            case RPAREN:
+                goto end_parts;
+
+            default:
+                return false;
+            }
+
+            ++count;
+            ++iterations;
+        }
+    end_parts:
+
+        if (iterations == 0)
+            return false;
+
+        const int token = LA(i);
+        if (parts > 0 && name_at(i)) {
+            i = scan_skip(i + 1);
+        } else if (parts > 0 && ((token == COMMA && (!name_before || last_name)) || token == RPAREN)) {
+            count = last_class && token == COMMA ? 1 : count - 1 == specifiers ? count : count - 1;
+        } else if (parts == 0 && (token == COMMA || token == RPAREN)) {
+            count = 1;
+        } else {
+            return false;
+        }
+
+        return LA(i) == COMMA || LA(i) == RPAREN;
+    }
+
+    /*
+      set_parameter_simple
+
+      For parameter, records the counts of parameter_simple_check found by parameter_simple_scan.
+    */
+    bool set_parameter_simple() {
+
+        int count = 0;
+        int parts = 0;
+        int specifiers = 0;
+        if (!parameter_simple_scan(count, parts, specifiers))
+            return false;
+
+        declaration_general_type_count = count;
+        declaration_general_type_parts = parts;
+        declaration_general_specifiers = specifiers;
+        return true;
+    }
+
+    /*
       declaration_attribute_scan
 
       For declaration_attribute_start, the check from the token buffer, without parsing, that the name LA(1) is
@@ -3301,6 +3476,35 @@ public:
     void startUnit() {
         startElement(SUNIT);
         emptyElement(SUNIT);
+    }
+
+    /*
+      name_ends_c
+
+      In C, a name followed directly by a token that is not part of a name or a call, as call_scan() finds, is not a
+      call, which the token after it shows without a scan.
+    */
+    bool name_ends_c() {
+
+        if (getLanguage() != LANGUAGE_C || LA(1) != NAME)
+            return false;
+
+        switch (LA(2)) {
+        case TERMINATE:
+        case COMMA:
+        case RPAREN:
+        case RBRACKET:
+        case RCURLY:
+        case EQUAL:
+        case ASSIGNMENT:
+        case OPERATORS:
+        case QMARK:
+        case COLON:
+            return LT(1)->getText() != "operator"sv;
+
+        default:
+            return false;
+        }
     }
 
     // sets to the current token in the output token stream
@@ -12272,6 +12476,7 @@ statement_part[] {
         {
             inMode(MODE_EXPRESSION | MODE_EXPECT)
             && isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            && !name_ends_c()
             && perform_call_check(type, isempty, call_count, secondtoken)
             && type == MACRO
         }?
@@ -21037,6 +21242,10 @@ parameter[] {
         }
 
         (
+            // a C parameter of a type and an optional name found from the token buffer
+            { set_parameter_simple() }?
+            parameter_type_variable[declaration_general_type_count, VARIABLE] |
+
             // a C parameter of a type and an optional name, e.g., "const char *s" or "int"
             (parameter_simple_check)=>
             parameter_type_variable[declaration_general_type_count, VARIABLE] |
