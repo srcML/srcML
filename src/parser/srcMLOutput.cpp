@@ -361,11 +361,13 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
         table.others.clear();
     }
 
-    // output buffered for writing in blocks
-    if (!outbuf)
-        outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
-    outbase = outptr = outbuf.get();
-    outend = outbase + OUTPUT_BLOCK_SIZE;
+    // output buffered for writing in blocks, unless it is written in the memory of the output buffer
+    if (!directBuffer) {
+        if (!outbuf)
+            outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
+        outbase = outptr = outbuf.get();
+        outend = outbase + OUTPUT_BLOCK_SIZE;
+    }
 
     writerPending = true;
     isConsumed = true;
@@ -473,16 +475,31 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
  */
 void srcMLOutput::flushOutput() {
 
-    if (outptr == outbase)
+    const size_t outsize = static_cast<size_t>(outptr - outbase);
+    if (directBuffer) {
+        directBuffer->use += static_cast<unsigned int>(outsize);
+        directBuffer->content[directBuffer->use] = 0;
+        output_buffer->written += (int) outsize;
+        outbase = outptr = outend = nullptr;
+        return;
+    }
+
+    if (outsize == 0)
         return;
 
-    writeOutput(outbase, static_cast<size_t>(outptr - outbase));
-    outbase = outbuf.get();
+    writeOutput(outbase, outsize);
     outptr = outbase;
-    outend = outbase + OUTPUT_BLOCK_SIZE;
 }
 
 void srcMLOutput::writeOutput(const char* s, size_t size) {
+
+    if (output_buffer->writecallback
+        && (!output_buffer->encoder || std::string_view(output_buffer->encoder->name) == "UTF-8")) {
+        xmlOutputBufferFlush(output_buffer);
+        output_buffer->writecallback(output_buffer->context, s, (int) size);
+        output_buffer->written += (int) size;
+        return;
+    }
 
     xmlOutputBufferWrite(output_buffer, (int) size, s);
 }
@@ -490,6 +507,23 @@ void srcMLOutput::writeOutput(const char* s, size_t size) {
 bool srcMLOutput::outputRawFull(const char* s, size_t size) {
 
     flushOutput();
+
+    if (directBuffer) {
+        xmlOutputBufferFlush(output_buffer);
+        if (directBuffer->size - directBuffer->use <= size + OUTPUT_BLOCK_SIZE)
+            xmlBufferGrow(directBuffer, static_cast<unsigned int>(std::max<size_t>(size + OUTPUT_BLOCK_SIZE, directBuffer->use)));
+        outbase = outptr = reinterpret_cast<char*>(directBuffer->content) + directBuffer->use;
+        outend = reinterpret_cast<char*>(directBuffer->content) + directBuffer->size - 1;
+
+        if (size > static_cast<size_t>(outend - outptr)) {
+            outbase = outptr = outend = nullptr;
+            xmlBufferAdd(directBuffer, BAD_CAST s, static_cast<int>(size));
+            output_buffer->written += (int) size;
+            return true;
+        }
+
+        return false;
+    }
 
     if (size > OUTPUT_BLOCK_SIZE) {
         writeOutput(s, size);

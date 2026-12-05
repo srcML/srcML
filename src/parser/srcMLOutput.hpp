@@ -76,6 +76,14 @@ public:
         return xout;
     }
 
+    inline xmlOutputBuffer * getOutputBuffer() {
+        return output_buffer;
+    }
+
+    inline void setDirectBuffer(xmlBuffer* buffer) {
+        directBuffer = buffer;
+    }
+
     // same srcml file can be generated from multiple input token streams
     void setTokenStream(TokenStream& stream);
 
@@ -242,75 +250,11 @@ private:
     // token stream input
     TokenStream* input = nullptr;
 
-    // unit attribute language
-    const char* unit_language = nullptr;
-
-    // unit attribute revision
-    const char* unit_revision = nullptr;
-
-    // unit attribute url
-    const char* unit_url = nullptr;
-
-    // unit attribute filename
-    const char* unit_filename = nullptr;
-
-    // unit attribute version
-    const char* unit_version = nullptr;
-
-    // unit attribute timestamp
-    const char* unit_timestamp = nullptr;
-
-    // unit attribute hash
-    const char* unit_hash = nullptr;
-
-    // unit attribute encoding
-    const char* unit_encoding = nullptr;
-
     // output options
     OPTION_TYPE& options;
 
-    // xml encoding
-    const char* xml_encoding = nullptr;
-
-    // namespaces declared and used
-    Namespaces namespaces;
-
-    // archive namespaces
-    Namespaces archiveNamespaces;
-    size_t archiveNamespacesCount = 0;
-    bool archiveNamespacesKept = false;
-
-    bool inArchiveNamespaces(std::string_view uri) const {
-        const Namespaces& archive = archiveNamespacesKept ? archiveNamespaces : namespaces;
-        const size_t count = archiveNamespacesKept ? archiveNamespaces.size() : std::min(archiveNamespacesCount, namespaces.size());
-        for (size_t i = 0; i < count; ++i) {
-            if (archive[i].uri == uri)
-                return true;
-        }
-        return false;
-    }
-
-    // position attributes up to the value, e.g., ' pos:start="', from the prefix of the namespaces
-    std::string startAttribute;
-    std::string endAttribute;
-
-    // attributes added
-    Attributes attributes;
-
-    // pre-root processing instruction
-    std::optional<std::pair<std::string, std::string> > processing_instruction;
-
-    // the tabstop size
-    size_t tabsize = 0;
-
     // number of units output or depth into archive
     int depth = 0;
-
-    // user defined macro list
-    std::vector<std::string> user_macro_list;
-
-    // if output was started
-    bool startedOutput = false;
 
     // queue tokens for position calculation
     struct QueuedToken {
@@ -326,9 +270,6 @@ private:
     // position of the text queued so far
     Position currentPosition;
 
-    // stack of start elements for position calculation
-    std::vector<std::size_t> startElementStack;
-
     // elements in the unit written directly to the output buffer, by token type, with the number open
     std::vector<int> openElements;
     size_t openCount = 0;
@@ -339,39 +280,6 @@ private:
         openElements[openCount++] = type;
     }
     ANTLR_NOINLINE void growOpenElements() { openElements.resize(openCount * 2 + 32); }
-
-    // start tag of the innermost open element is not yet closed with '>'
-    bool startTagOpen = false;
-
-    // where the output not yet written is, where it ends, and the end of its room
-    char* outbase = nullptr;
-    char* outptr = nullptr;
-    char* outend = nullptr;
-
-    // output not yet written to the output buffer
-    std::unique_ptr<char[]> outbuf;
-
-    // size of the blocks of output written to the output buffer
-    static constexpr size_t OUTPUT_BLOCK_SIZE = 64 * 1024;
-
-    // text writer may have a start tag (e.g., unit) not yet closed with '>'
-    bool writerPending = false;
-
-    // consume() was called
-    bool isConsumed = false;
-
-    // newlines in the source output by consume()
-    int srcNewlines = 0;
-
-    // source output by consume() has characters after the last newline
-    bool srcPartialLine = false;
-
-    // last source character output by consume() was a carriage return
-    bool srcLastCR = false;
-
-    // record position for <type prev=""/>
-    Position lastTypeEndPosition;
-    Position lastTypeStartPosition;
 
     // the start of the start tag, e.g., "<src:name", and the end tag, e.g., "</src:name>", of an element
     struct TagText {
@@ -453,8 +361,73 @@ private:
     // output element for token type, or null if text
     static const ElementInfo* findElement(int type);
 
-    // tag text string storage that does not move as it grows
+    // start tag of the innermost open element is not yet closed with '>'
+    bool startTagOpen = false;
+
+    // where the output not yet written is, where it ends, and the end of its room
+    char* outbase = nullptr;
+    char* outptr = nullptr;
+    char* outend = nullptr;
+
+    // size of the blocks of output written to the output buffer
+    static constexpr size_t OUTPUT_BLOCK_SIZE = 64 * 1024;
+
+    // text writer may have a start tag (e.g., unit) not yet closed with '>'
+    bool writerPending = false;
+
+    // consume() was called
+    bool isConsumed = false;
+
+    // newlines in the source output by consume()
+    int srcNewlines = 0;
+
+    // source output by consume() has characters after the last newline
+    bool srcPartialLine = false;
+
+    // last source character output by consume() was a carriage return
+    bool srcLastCR = false;
+
+    // record position for <type prev=""/>
+    Position lastTypeEndPosition;
+    Position lastTypeStartPosition;
+
+    // the number of the first namespaces that are the archive namespaces, and whether they were copied
+    size_t archiveNamespacesCount = 0;
+    bool archiveNamespacesKept = false;
+
+    // the members that are not used for each token, after the members of the output loop
+    const char* unit_language = nullptr;
+    const char* unit_revision = nullptr;
+    const char* unit_url = nullptr;
+    const char* unit_filename = nullptr;
+    const char* unit_version = nullptr;
+    const char* unit_timestamp = nullptr;
+    const char* unit_hash = nullptr;
+    const char* unit_encoding = nullptr;
+    const char* xml_encoding = nullptr;
+    Namespaces namespaces;
+    Namespaces archiveNamespaces;
+    std::string startAttribute;
+    std::string endAttribute;
+    Attributes attributes;
+    std::optional<std::pair<std::string, std::string> > processing_instruction;
+    size_t tabsize = 0;
+    std::vector<std::string> user_macro_list;
+    bool startedOutput = false;
+    std::vector<std::size_t> startElementStack;
     std::deque<std::string> tagStorage;
+    std::unique_ptr<char[]> outbuf;
+    xmlBuffer* directBuffer = nullptr;
+
+    bool inArchiveNamespaces(std::string_view uri) const {
+        const Namespaces& archive = archiveNamespacesKept ? archiveNamespaces : namespaces;
+        const size_t count = archiveNamespacesKept ? archiveNamespaces.size() : std::min(archiveNamespacesCount, namespaces.size());
+        for (size_t i = 0; i < count; ++i) {
+            if (archive[i].uri == uri)
+                return true;
+        }
+        return false;
+    }
 };
 
 #endif
