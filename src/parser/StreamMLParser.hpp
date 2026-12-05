@@ -662,9 +662,13 @@ private:
             pskiptb = &skiptb;
             pouttb = &tb;
 
-            // put preprocessor buffer into skipped buffer
-            skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-            pretb.clear();
+            // put preprocessor buffer into skipped buffer, which is most often empty
+            if (skiptb.empty()) {
+                skiptb.swap(pretb);
+            } else {
+                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
+                pretb.clear();
+            }
 
             // stop preprocessor handling
             inskip = false;
@@ -692,9 +696,13 @@ private:
             pskiptb = &skiptb;
             pouttb = &tb;
 
-            // put preprocessor buffer into skipped buffer
-            skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-            pretb.clear();
+            // put preprocessor buffer into skipped buffer, which is most often empty
+            if (skiptb.empty()) {
+                skiptb.swap(pretb);
+            } else {
+                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
+                pretb.clear();
+            }
 
             inskip = false;
             return true;
@@ -725,9 +733,13 @@ private:
             pskiptb = &skiptb;
             pouttb = &tb;
 
-            // put preprocessor buffer into skipped buffer
-            skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-            pretb.clear();
+            // put preprocessor buffer into skipped buffer, which is most often empty
+            if (skiptb.empty()) {
+                skiptb.swap(pretb);
+            } else {
+                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
+                pretb.clear();
+            }
 
             inAttribute = false;
 
@@ -758,9 +770,13 @@ private:
             pskiptb = &skiptb;
             pouttb = &tb;
 
-            // put preprocessor buffer into skipped buffer
-            skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-            pretb.clear();
+            // put preprocessor buffer into skipped buffer, which is most often empty
+            if (skiptb.empty()) {
+                skiptb.swap(pretb);
+            } else {
+                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
+                pretb.clear();
+            }
 
             // stop preprocessor handling
             inskip = false;
@@ -789,9 +805,13 @@ private:
             pskiptb = &skiptb;
             pouttb = &tb;
 
-            // put preprocessor buffer into skipped buffer
-            skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-            pretb.clear();
+            // put preprocessor buffer into skipped buffer, which is most often empty
+            if (skiptb.empty()) {
+                skiptb.swap(pretb);
+            } else {
+                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
+                pretb.clear();
+            }
 
             // stop preprocessor handling
             inskip = false;
