@@ -4605,6 +4605,8 @@ openqasm_statements[] {
 
         // special case: a pragma ends at the end of the line, not at a TERMINATE; can start with '#'
         if (token == QASM_PRAGMA || (LT(1)->getText() == "#"sv && next_token() == QASM_PRAGMA)) {
+            end_open_statements_qasm();
+
             pragma_qasm();
             processed_statement = true;
             return;
@@ -4612,6 +4614,8 @@ openqasm_statements[] {
 
         // looking for a declaration; do not confuse with a cast (e.g., "int(a);")
         if (decl_start_qasm_token_set.member((unsigned int) token) && perform_declaration_check_qasm()) {
+            end_open_statements_qasm();
+
             declaration_statement_qasm();
             processed_statement = true;
             return;
@@ -4625,10 +4629,14 @@ openqasm_statements[] {
         if (
             LA(1) == NAME
             && LT(1)->getText() == "opaque"sv
-            && next_token() == NAME
+            && (next_token() == NAME || next_token() == QASM_DELAY)
             && (next_token_two() == NAME || next_token_two() == LPAREN)
         )
             token = QASM_OPAQUE;
+
+        // special case: "delay" is the name of a gate in OpenQASM 2 (e.g., "delay(100) q;")
+        if (token == QASM_DELAY && next_token() == LPAREN)
+            return;
 
         // special case: an "extern" that is not a function is OpenPulse (e.g., "extern port a;")
         if (token == QASM_EXTERN && perform_extern_check_openpulse())
@@ -4636,8 +4644,31 @@ openqasm_statements[] {
 
         // looking for keyword-based statements in the table
         const auto& rule = openqasmRules[token];
-        if (rule.elementToken && processRule(rule))
+        if (!rule.elementToken)
+            return;
+
+        end_open_statements_qasm();
+
+        if (processRule(rule))
             processed_statement = true;
+} :;
+
+/*
+  end_open_statements_qasm
+
+  Ends any statements that are missing a TERMINATE (e.g., "return 1 return 2;") before a new statement starts.
+  They end as if the TERMINATE were there, so a missing ";" never nests the next statement (e.g., an "if" without a block also ends).
+*/
+end_open_statements_qasm[] {
+        ENTRY_DEBUG
+
+        if (!inMode(MODE_STATEMENT) || inMode(MODE_NEST) || size() <= 1)
+            return;
+
+        while (inMode(MODE_STATEMENT) && !inMode(MODE_NEST) && size() > 1)
+            endMode();
+
+        terminate_post();
 } :;
 
 /*
@@ -35228,6 +35259,8 @@ builtin_command_cmake[] { ENTRY_DEBUG
 */
 expression_statement_qasm[] { ENTRY_DEBUG } :
         {
+            end_open_statements_qasm();
+
             startNewMode(MODE_STATEMENT);
 
             startElement(SEXPRESSION_STATEMENT);
@@ -35260,7 +35293,7 @@ declaration_statement_qasm[] { ENTRY_DEBUG } :
 
   Handles an OpenQASM declaration.  The name is optional since types can appear alone in an "extern" parameter list.
 */
-declaration_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
+declaration_qasm[] { CompleteElement element(this); bool hasname = false; ENTRY_DEBUG } :
         {
             startNewMode(MODE_LOCAL);
 
@@ -35275,7 +35308,12 @@ declaration_qasm[] { CompleteElement element(this); ENTRY_DEBUG } :
         (alias_specifier_qasm | type_qasm)
 
         (options { greedy = true; } :
+            // after the name, "in" ends the declaration in a for-loop (e.g., "for int i in a")
+            { LA(1) != QASM_IN || !hasname }?
             compound_name_qasm
+            {
+                hasname = true;
+            }
         )*
 
         (options { greedy = true; } :
@@ -35395,14 +35433,15 @@ compound_name_qasm[] {
 /*
   name_qasm
 
-  Handles a single OpenQASM name.  Types are names, and "input" and "output" can be the name of a parameter.
+  Handles a single OpenQASM name.  Types are names, "input" and "output" can be the name of a parameter, and "in" and
+  "delay" are names in OpenQASM 2 (e.g., "qreg in[2];" or "delay(100) q;").
 */
 name_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
         {
             startElement(SNAME);
         }
 
-        (NAME | type_keyword_qasm | QASM_INPUT | QASM_OUTPUT)
+        (NAME | type_keyword_qasm | QASM_INPUT | QASM_OUTPUT | QASM_IN | QASM_DELAY)
 ;
 
 /*
@@ -35415,7 +35454,7 @@ keyword_name_qasm[] { LightweightElement element(this); ENTRY_DEBUG } :
             startElement(SNAME);
         }
 
-        (QASM_BARRIER | QASM_DELAY | QASM_MEASURE | QASM_RESET)
+        (QASM_BARRIER | QASM_MEASURE | QASM_RESET)
 ;
 
 /*
@@ -35643,12 +35682,17 @@ number_literal_qasm[] { LightweightElement element(this); TokenPosition tp; ENTR
             }?
             NAME |
 
+            // the imaginary part of a complex number (e.g., "2 + 3im" or "2 + 3 im")
             {
                 (LT(1)->getText() == "+"sv || LT(1)->getText() == "-"sv)
-                && next_token() == COMPLEX_NUMBER
+                && perform_imaginary_check_qasm()
             }?
             OPERATORS
-            COMPLEX_NUMBER
+            (
+                COMPLEX_NUMBER |
+
+                CONSTANTS NAME
+            )
             {
                 tp.setType(SCOMPLEX);
             }
@@ -36365,10 +36409,10 @@ perform_post_name_check_qasm[] returns [int token] {
 perform_gate_call_check_qasm[] returns [bool isgate] {
         isgate = false;
 
-        if (LA(1) == NAME) {
+        if (LA(1) == NAME || (LA(1) == QASM_DELAY && next_token() == LPAREN)) {
             int token = perform_post_name_check_qasm();
 
-            isgate = token == NAME || token == QUBITS || token == QASM_ATSIGN
+            isgate = token == NAME || token == QUBITS || token == QASM_ATSIGN || token == QASM_IN
                 || pulse_type_qasm_token_set.member((unsigned int) token)
                 || name_specifier_qasm_token_set.member((unsigned int) token);
         }
@@ -36497,6 +36541,36 @@ perform_range_check_qasm[] returns [bool isrange] {
                     paren_pair();
                 else
                     consume();
+            }
+        }
+        catch (...) {}
+
+        guessing--;
+        rewind(start);
+
+        ENTRY_DEBUG
+} :;
+
+/*
+  perform_imaginary_check_qasm
+
+  Checks if an OpenQASM operator is followed by an imaginary number, which can have whitespace before "im" (e.g., "3 im").
+*/
+perform_imaginary_check_qasm[] returns [bool isimaginary] {
+        isimaginary = false;
+        int start = mark();
+        guessing++;
+
+        try {
+            // "+" or "-"
+            consume();
+
+            if (LA(1) == COMPLEX_NUMBER) {
+                isimaginary = true;
+            } else if (LA(1) == CONSTANTS) {
+                consume();
+
+                isimaginary = LA(1) == NAME && LT(1)->getText() == "im"sv;
             }
         }
         catch (...) {}

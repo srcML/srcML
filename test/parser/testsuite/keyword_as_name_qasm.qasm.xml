@@ -65,4 +65,16 @@
 <function>def <name>f</name><parameter_list>(<parameter><decl><type><name>int</name></type> <name>output</name></decl></parameter>)</parameter_list> <block>{<block_content> <expr_stmt><expr><name>output</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt> </block_content>}</block></function>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<version>OPENQASM <literal type="number">2.0</literal>;</version>
+<decl_stmt><decl><type><name>qreg</name></type> <name><name>in</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></decl>;</decl_stmt>
+<expr_stmt><expr><call><name>h</name> <argument_list type="quantum"><argument><expr><name><name>in</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<version>OPENQASM <literal type="number">2.0</literal>;</version>
+<gate_decl>opaque <name>delay</name><parameter_list>(<parameter><name>t</name></parameter>)</parameter_list> <parameter_list type="quantum"><parameter><name>q</name></parameter></parameter_list>;</gate_decl>
+<expr_stmt><expr><call><name>delay</name><argument_list>(<argument><expr><literal type="number">100</literal></expr></argument>)</argument_list> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
 </unit>

@@ -197,6 +197,8 @@ OPERATORS options { testLiterals = true; } {
         { inLanguage(LANGUAGE_JAVASCRIPT) }?
           '?'
         |
+        // OpenQASM has no "--" (e.g., "--a" is "-(-a)")
+        { !inLanguage(LANGUAGE_OPENQASM) }?
           '-'
         |
           '='
