@@ -321,8 +321,6 @@ public:
 
 	int getColumn() const { return column; }
 	int getLine() const { return line; }
-	int getEndLine() const { return endline; }
-	int getEndColumn() const { return endcolumn; }
 	std::string_view getText() const { return text; }
 	int getType() const { return type; }
 	void setColumn(int c) { column = c; }
@@ -413,11 +411,9 @@ public:
 	/** a shared space is before the token, which the token buffer keeps instead of the space token */
 	bool leadingSpace = false;
 
-	/** start and end positions */
+	/** start position */
 	int line = 0;
 	int column = 0;
-	int endline = 0;
-	int endcolumn = 0;
 
 	/** token text */
 	TokenString text;
