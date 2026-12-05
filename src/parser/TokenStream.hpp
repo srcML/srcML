@@ -211,7 +211,7 @@ public:
     virtual const antlr::RefToken& nextToken() = 0;
 
     /** abstract method for getting the current token buffer for elements */
-    virtual std::deque<antlr::RefToken>* getOutputBuffer() = 0;
+    virtual TokenVector* getOutputBuffer() = 0;
 
     /** the next tokens in order, which the next call replaces, or null if the tokens are only one at a time */
     virtual TokenVector* nextTokens() { return nullptr; }

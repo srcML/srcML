@@ -200,12 +200,13 @@ enum CALL_TYPE {
 // position in output stream
 struct TokenPosition {
     TokenPosition()
-        : token(0), states(0), elements(0), depth(0), pos(0) {}
+        : parser(0), tokens(0), index(0), states(0), elements(0), depth(0), pos(0) {}
 
     // sets a particular token in the output token stream
     void setType(int type) {
-        // set the inner name token to type
-        (*token)->setType(type);
+        // set the inner name token to type, when still in the buffer
+        if (index < tokens->size() && (*tokens)[index])
+            parser->setOutputTokenType(*tokens, index, type);
 
         // set this position in the open elements of the state to type, where the state has the elements up to the start
         // of the next state
@@ -219,7 +220,9 @@ struct TokenPosition {
 
     ~TokenPosition() {}
 
-    antlr::RefToken* token;
+    TokenParser* parser;
+    TokenVector* tokens;
+    size_t index;
     std::vector<srcMLState>* states;
     std::vector<int>* elements;
     size_t depth;
@@ -3762,7 +3765,8 @@ public:
 
     // sets to the current token in the output token stream
     void setTokenPosition(TokenPosition& tp) {
-        tp.token = CurrentToken();
+        tp.parser = this;
+        currentTokenPosition(tp.tokens, tp.index);
         tp.states = &st;
         tp.elements = &elements;
         tp.depth = st.size() - 1;

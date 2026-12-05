@@ -16,7 +16,6 @@
 #include <ANTLRRuntime.hpp>
 #include <TokenStream.hpp>
 
-#include <deque>
 #include <stack>
 #include <array>
 #include <cassert>
@@ -166,7 +165,7 @@ public:
      *
      * Returns the current token buffer for elements.
      */
-    std::deque<antlr::RefToken>* getOutputBuffer() {
+    TokenVector* getOutputBuffer() {
         return pouttb;
     }
 
@@ -647,8 +646,7 @@ private:
             }
 
             // flush remaining whitespace from preprocessor handling onto preprocessor buffer
-            pretb.insert(pretb.end(), std::make_move_iterator(skippretb.begin()), std::make_move_iterator(skippretb.end()));
-            skippretb.clear();
+            pretb.appendMoved(skippretb);
 
             // move back to normal buffer
             pskiptb = &skiptb;
@@ -658,8 +656,7 @@ private:
             if (skiptb.empty()) {
                 skiptb.swap(pretb);
             } else {
-                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-                pretb.clear();
+                skiptb.appendMoved(pretb);
             }
 
             // stop preprocessor handling
@@ -681,8 +678,7 @@ private:
             srcMLParser::macro_pattern_call();
 
             // flush remaining whitespace from preprocessor handling onto preprocessor buffer
-            pretb.insert(pretb.end(), std::make_move_iterator(skippretb.begin()), std::make_move_iterator(skippretb.end()));
-            skippretb.clear();
+            pretb.appendMoved(skippretb);
 
             // move back to normal buffer
             pskiptb = &skiptb;
@@ -692,8 +688,7 @@ private:
             if (skiptb.empty()) {
                 skiptb.swap(pretb);
             } else {
-                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-                pretb.clear();
+                skiptb.appendMoved(pretb);
             }
 
             inskip = false;
@@ -718,8 +713,7 @@ private:
             } catch(...) {}
 
             // flush remaining whitespace from preprocessor handling onto preprocessor buffer
-            pretb.insert(pretb.end(), std::make_move_iterator(skippretb.begin()), std::make_move_iterator(skippretb.end()));
-            skippretb.clear();
+            pretb.appendMoved(skippretb);
 
             // move back to normal buffer
             pskiptb = &skiptb;
@@ -729,8 +723,7 @@ private:
             if (skiptb.empty()) {
                 skiptb.swap(pretb);
             } else {
-                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-                pretb.clear();
+                skiptb.appendMoved(pretb);
             }
 
             inAttribute = false;
@@ -755,8 +748,7 @@ private:
             } catch(...) {}
 
             // flush remaining whitespace from preprocessor handling onto preprocessor buffer
-            pretb.insert(pretb.end(), std::make_move_iterator(skippretb.begin()), std::make_move_iterator(skippretb.end()));
-            skippretb.clear();
+            pretb.appendMoved(skippretb);
 
             // move back to normal buffer
             pskiptb = &skiptb;
@@ -766,8 +758,7 @@ private:
             if (skiptb.empty()) {
                 skiptb.swap(pretb);
             } else {
-                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-                pretb.clear();
+                skiptb.appendMoved(pretb);
             }
 
             // stop preprocessor handling
@@ -790,8 +781,7 @@ private:
             } catch (...) {}
 
             // flush remaining whitespace from preprocessor handling onto preprocessor buffer
-            pretb.insert(pretb.end(), std::make_move_iterator(skippretb.begin()), std::make_move_iterator(skippretb.end()));
-            skippretb.clear();
+            pretb.appendMoved(skippretb);
 
             // move back to normal buffer
             pskiptb = &skiptb;
@@ -801,8 +791,7 @@ private:
             if (skiptb.empty()) {
                 skiptb.swap(pretb);
             } else {
-                skiptb.insert(skiptb.end(), std::make_move_iterator(pretb.begin()), std::make_move_iterator(pretb.end()));
-                pretb.clear();
+                skiptb.appendMoved(pretb);
             }
 
             // stop preprocessor handling
@@ -841,7 +830,7 @@ private:
      *
      * Flush any skipped tokens to the output token stream.
      */
-    inline void flushSkip(std::deque<antlr::RefToken>& rf) {
+    inline void flushSkip(TokenVector& rf) {
 
         // the skip buffer is most often empty
         if (skip().empty())
@@ -849,7 +838,7 @@ private:
 
         for (auto& token : skip())
             rf.emplace_back(std::move(token));
-        skip().clear();
+        skip().clearReleased();
     }
 
     inline void completeSkip() {
@@ -873,12 +862,15 @@ private:
      */
     const antlr::RefToken& nextToken() {
 
-        // assume primed
-        tb.pop_front();
+        // assume primed, where the returned tokens are before the front
+        ++tbfront;
 
         // fill the token buffer if it is empty
-        if (tb.empty())
+        if (tbfront >= tb.size()) {
+            tb.clear();
+            tbfront = 0;
             fillTokenBuffer();
+        }
 
         if (tb.empty())
             consume();
@@ -886,19 +878,15 @@ private:
         while (paused)
             fillTokenBuffer();
 
-        // pop and send back the top token
-        const antlr::RefToken& tok = std::move(tb.front());
-
-        return tok;
+        // send back the top token
+        return tb[tbfront];
     }
 
     TokenVector* nextTokens() final {
 
-        // move all tokens from the deque into the vector for batch output
-        tbvec.clear();
-        for (auto& token : tb)
-            tbvec.emplace_back(std::move(token));
-        tb.clear();
+        // the tokens returned before were all output and released
+        tb.clearReleased();
+        tbfront = 0;
 
         fillTokenBuffer();
 
@@ -908,12 +896,7 @@ private:
         while (paused)
             fillTokenBuffer();
 
-        // move the new tokens from the deque into the vector
-        for (auto& token : tb)
-            tbvec.emplace_back(std::move(token));
-        tb.clear();
-
-        return &tbvec;
+        return &tb;
     }
 
     /**
@@ -976,7 +959,7 @@ private:
      *
      * @returns the output buffer.
      */
-    inline std::deque<antlr::RefToken>& output() {
+    inline TokenVector& output() {
         return *pouttb;
     }
 
@@ -987,7 +970,7 @@ private:
      *
      * @returns the skip buffer.
      */
-    inline std::deque<antlr::RefToken>& skip() {
+    inline TokenVector& skip() {
         return *pskiptb;
     }
 
@@ -1070,12 +1053,22 @@ private:
     }
 
     /**
-     * CurrentToken
+     * setOutputTokenType
      *
-     * Get the current token (last added).
-     *
-     * @returns the current token (last added).
+     * Set the type of a token in a buffer by index.
      */
+    void setOutputTokenType(TokenVector& tokens, size_t index, int type) {
+
+        tokens[index]->setType(type);
+    }
+
+    // the buffer and position of the current token (last added), which stay valid as the buffer grows
+    inline void currentTokenPosition(TokenVector*& tokens, size_t& index) {
+
+        tokens = pouttb;
+        index = pouttb->size() - 1;
+    }
+
     inline antlr::RefToken* CurrentToken() {
 
         return &(output().back());
@@ -1141,25 +1134,25 @@ private:
     bool inAttribute = false;
 
     /** token buffer */
-    std::deque<antlr::RefToken> tb;
+    TokenVector tb;
 
-    /** token buffer as a vector for nextTokens() batch output */
-    TokenVector tbvec;
+    /** position in the token buffer of the token returned by nextToken() */
+    size_t tbfront = 0;
 
     /** skipped token buffer */
-    std::deque<antlr::RefToken> skiptb;
+    TokenVector skiptb;
 
     /** preprocessor buffer */
-    std::deque<antlr::RefToken> pretb;
+    TokenVector pretb;
 
     /** preprocessor skipped token buffer */
-    std::deque<antlr::RefToken> skippretb;
+    TokenVector skippretb;
 
     /** current token buffer */
-    std::deque<antlr::RefToken>* pouttb;
+    TokenVector* pouttb;
 
     /** current skipped token buffer */
-    std::deque<antlr::RefToken>* pskiptb;
+    TokenVector* pskiptb;
 
     /** any output is paused */
     bool paused = false;
@@ -1181,6 +1174,8 @@ inline void TokenParser::completeSkip() { static_cast<StreamMLParser*>(this)->co
 inline void TokenParser::flushSkip() { static_cast<StreamMLParser*>(this)->flushSkip(); }
 inline int TokenParser::SkipBufferSize() { return static_cast<StreamMLParser*>(this)->SkipBufferSize(); }
 inline antlr::RefToken* TokenParser::CurrentToken() { return static_cast<StreamMLParser*>(this)->CurrentToken(); }
+inline void TokenParser::currentTokenPosition(TokenVector*& tokens, size_t& index) { static_cast<StreamMLParser*>(this)->currentTokenPosition(tokens, index); }
+inline void TokenParser::setOutputTokenType(TokenVector& tokens, size_t index, int type) { static_cast<StreamMLParser*>(this)->setOutputTokenType(tokens, index, type); }
 inline void TokenParser::pauseStream() { static_cast<StreamMLParser*>(this)->pauseStream(); }
 inline void TokenParser::resumeStream() { static_cast<StreamMLParser*>(this)->resumeStream(); }
 inline bool TokenParser::isPaused() { return static_cast<StreamMLParser*>(this)->isPaused(); }
