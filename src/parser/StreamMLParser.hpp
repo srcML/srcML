@@ -68,6 +68,11 @@ public:
      */
     ~StreamMLParser() {}
 
+    void setLeadingSpace(const antlr::RefToken& space) {
+        leadingSpace = &space;
+        srcMLParser::tokens->setSpace(space.get());
+    }
+
     /**
      * startElement
      * @param id element to start
@@ -450,6 +455,13 @@ private:
 
         // most tokens need none of the handling, which is out of the way of this check
         const int la = srcMLParser::LA(1);
+
+        // a space that the token buffer keeps as a flag of the token is skipped before the token
+        antlr::Token* token = srcMLParser::tokens->la1();
+        if (token->leadingSpace && !srcMLParser::guessing) {
+            token->leadingSpace = false;
+            pushSkipToken(*leadingSpace);
+        }
         if (la >= 0 && la < MAX_TOKEN_TYPES && !handledTokens[la])
             return false;
 
@@ -1299,6 +1311,8 @@ private:
     }
 
     SharedElements* sharedElementTokens = nullptr;
+
+    const antlr::RefToken* leadingSpace = nullptr;
 
     /** token types that consumeSkippedToken() handles, from handledTokenTable() */
     const bool* handledTokens = nullptr;
