@@ -53,6 +53,8 @@ public:
         pouttb = &tb;
         pskiptb = &skiptb;
 
+        sharedElementTokens = &sharedElements();
+
         handledTokens = handledTokenTable();
 
         srcMLParser::startUnit();
@@ -146,7 +148,7 @@ public:
     void emptyElement(int id) {
 
         // push a empty element token
-        pushTokenFlush(antlr::RefToken(antlr::Token::create(tokenPool, id, EMPTYTOKEN)));
+        pushTokenFlush(elementToken(id, EMPTYTOKEN));
     }
 
     /**
@@ -290,19 +292,26 @@ private:
     inline void pushSToken(int token) {
 
         // push a new start token
-        pushToken(antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN)));
+        pushToken(elementToken(token, STARTTOKEN));
     }
 
     inline void pushSSkipToken(int token) {
 
         // push a new start token
-        pushSkipToken(antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN)));
+        pushSkipToken(elementToken(token, STARTTOKEN));
     }
 
-    inline void pushSTokenFlush(int token) {
+    ANTLR_ALWAYS_INLINE void pushSTokenFlush(int token) {
 
-        // push a new start token
-        pushTokenFlush(antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN)));
+        if (!srcMLParser::guessing) {
+            if (const antlr::RefToken* shared = sharedElementToken(token, STARTTOKEN)) {
+                flushSkip(output());
+                output().emplace_back(*shared);
+                return;
+            }
+        }
+
+        pushTokenFlush(elementToken(token, STARTTOKEN));
     }
 
     /**
@@ -312,16 +321,22 @@ private:
      *
      * Push the end token token onto the output token stream no flushing skipped tokens before output.
      */
-    inline void pushEToken(int token) {
+    ANTLR_ALWAYS_INLINE void pushEToken(int token) {
 
-        // push a new end token
-        pushToken(antlr::RefToken(antlr::Token::create(tokenPool, token, ENDTOKEN)));
+        if (!srcMLParser::guessing) {
+            if (const antlr::RefToken* shared = sharedElementToken(token, ENDTOKEN)) {
+                output().emplace_back(*shared);
+                return;
+            }
+        }
+
+        pushToken(elementToken(token, ENDTOKEN));
     }
 
     inline void pushESkipToken(int token) {
 
         // push a new end token
-        pushSkipToken(antlr::RefToken(antlr::Token::create(tokenPool, token, ENDTOKEN)));
+        pushSkipToken(elementToken(token, ENDTOKEN));
      }
 
     /**
@@ -1052,14 +1067,59 @@ private:
         pushSkipToken(srcMLParser::LT(1));
     }
 
-    /**
-     * setOutputTokenType
-     *
-     * Set the type of a token in a buffer by index.
-     */
+    ANTLR_ALWAYS_INLINE const antlr::RefToken* sharedElementToken(int type, int category) const {
+
+        if (sharedElementTokens && type >= 0 && type < MAX_SHARED_ELEMENT_TYPES) {
+            const antlr::RefToken& shared = (*sharedElementTokens)[elementSlot(category)][type];
+            if (shared)
+                return &shared;
+        }
+
+        return nullptr;
+    }
+
+    ANTLR_ALWAYS_INLINE antlr::RefToken elementToken(int type, int category) {
+
+        if (sharedElementTokens && type >= 0 && type < MAX_SHARED_ELEMENT_TYPES) {
+            const antlr::RefToken& shared = (*sharedElementTokens)[elementSlot(category)][type];
+            if (shared)
+                return shared;
+        }
+
+        return newElementToken(type, category);
+    }
+
+    antlr::RefToken newElementToken(int type, int category) {
+
+        if (!sharedElementTokens || type < 0 || type >= MAX_SHARED_ELEMENT_TYPES)
+            return antlr::RefToken(antlr::Token::create(tokenPool, type, category));
+
+        antlr::RefToken& shared = (*sharedElementTokens)[elementSlot(category)][type];
+        if (!shared) {
+            shared = antlr::RefToken(antlr::Token::create(tokenPool, type, category));
+            shared->makeImmortal();
+        }
+
+        return shared;
+    }
+
+    bool isSharedElement(const antlr::RefToken& token) {
+
+        if (!token || (token->category != STARTTOKEN && token->category != ENDTOKEN && token->category != EMPTYTOKEN))
+            return false;
+
+        const int type = token->getType();
+        return sharedElementTokens && type >= 0 && type < MAX_SHARED_ELEMENT_TYPES
+            && (*sharedElementTokens)[elementSlot(token->category)][type].get() == token.get();
+    }
+
     void setOutputTokenType(TokenVector& tokens, size_t index, int type) {
 
-        tokens[index]->setType(type);
+        antlr::RefToken& token = tokens[index];
+        if (isSharedElement(token))
+            token = elementToken(type, token->category);
+        else
+            token->setType(type);
     }
 
     // the buffer and position of the current token (last added), which stay valid as the buffer grows
@@ -1081,7 +1141,12 @@ private:
 
     /** abstract method for pausing the output of tokens */
     void pauseStream() {
-        pausetoken = *CurrentToken();
+
+        antlr::RefToken& current = *CurrentToken();
+        if (isSharedElement(current))
+            current = antlr::RefToken(antlr::Token::create(tokenPool, current->getType(), current->category));
+
+        pausetoken = current;
         paused = true;
     }
 
@@ -1111,7 +1176,7 @@ private:
             return;
 
         pausetoken->setType(SNOP);
-        output().back()->setType(SNOP);
+        setOutputTokenType(output(), output().size() - 1, SNOP);
 
         resumeStream();
     }
@@ -1123,6 +1188,28 @@ private:
 
     /** number of token types in the table of tokens that consumeSkippedToken() handles */
     static constexpr int MAX_TOKEN_TYPES = 2048;
+
+    /** element types with shared element tokens */
+    static constexpr int MAX_SHARED_ELEMENT_TYPES = 1024;
+
+    struct SharedElements : std::array<std::array<antlr::RefToken, MAX_SHARED_ELEMENT_TYPES>, 3> {
+        ~SharedElements() {
+            for (auto& category : *this)
+                for (auto& token : category)
+                    if (token)
+                        token->makeMortal();
+        }
+    };
+    static SharedElements& sharedElements() {
+        static thread_local SharedElements shared;
+        return shared;
+    }
+
+    static int elementSlot(int category) {
+        return category == STARTTOKEN ? 0 : (category == ENDTOKEN ? 1 : 2);
+    }
+
+    SharedElements* sharedElementTokens = nullptr;
 
     /** token types that consumeSkippedToken() handles, from handledTokenTable() */
     const bool* handledTokens = nullptr;
