@@ -34,6 +34,7 @@
 
 #include <iostream>
 #include <ANTLRRuntime.hpp>
+#include <TokenStream.hpp>
 #include <list>
 
 /**
@@ -75,6 +76,12 @@ public:
 
     /** abstract method for Current token */
     antlr::RefToken* CurrentToken();
+
+    /** abstract method for the buffer and position of the current token */
+    void currentTokenPosition(TokenVector*& tokens, size_t& index);
+
+    /** abstract method for setting the type of a token in a buffer by index */
+    void setOutputTokenType(TokenVector& tokens, size_t index, int type);
 
     /** abstract method for pausing the output of tokens */
     void pauseStream();
