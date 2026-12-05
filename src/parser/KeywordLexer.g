@@ -52,11 +52,8 @@ header "post_include_cpp" {
 
 void KeywordLexer::changetotextlexer(int typeend, std::string delim) {
 
-    // a string in OpenQASM cannot contain a newline, so an unmatched quote in a pragma or an annotation ends with the line
-    bool endsatline = onpreprocline || inLanguage(LANGUAGE_OPENQASM);
-
     selector->push("text"); 
-    ((CommentTextLexer* ) (selector->getStream("text")))->init(typeend, endsatline, atstring, delim, isline, line_number, options);
+    ((CommentTextLexer* ) (selector->getStream("text")))->init(typeend, onpreprocline, atstring, delim, isline, line_number, options);
 }
 
 int KeywordLexer::testLiteralsTable(int ttype) const {

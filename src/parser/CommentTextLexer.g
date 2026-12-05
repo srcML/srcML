@@ -189,7 +189,8 @@ public:
     // reinitialize comment lexer
     void init(int m, bool onpreproclinestate, bool nescape = false, std::string dstring = "", bool /* is_line */ = false, long /* lnumber */ = -1, OPTION_TYPE op = 0) {
 
-        onpreprocline = onpreproclinestate;
+        // a string in OpenQASM cannot contain a newline, so an unmatched quote in a pragma or an annotation ends with the line
+        onpreprocline = onpreproclinestate || inLanguage(LANGUAGE_OPENQASM);
         mode = m;
         noescape = nescape;
         delimiter1 = dstring;
