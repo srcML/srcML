@@ -1166,8 +1166,12 @@ void srcMLOutput::processOperator(std::string_view text) {
 ANTLR_ALWAYS_INLINE bool srcMLOutput::outputFastTag(const antlr::RefToken& token, const TagText& tag, int type) {
 
     if (token->category == STARTTOKEN) {
-        closeStartTag();
-        outputRaw(tag.start);
+        if (startTagOpen) {
+            outputRaw(tag.closedStart);
+        } else {
+            closeStartTag();
+            outputRaw(tag.start);
+        }
         pushOpenElement(type);
         startTagOpen = true;
         return true;
