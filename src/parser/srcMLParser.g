@@ -4216,6 +4216,44 @@ public:
     // StreamMLParser is the only parser, so the call is not virtual, and is defined in StreamMLParser.hpp
     void consume() final;
 
+    // as antlr::Parser, with the calls that are not virtual
+    ANTLR_ALWAYS_INLINE bool matchOrFail(int t) {
+        if (LA(1) == t) {
+            consume();
+            return true;
+        }
+        return mismatchOrFail(t);
+    }
+    ANTLR_NOINLINE bool mismatchOrFail(int t) {
+        if (guessing > 0 || failSoftly) {
+            failed = true;
+            return false;
+        }
+        throw antlr::MismatchedTokenException(getTokenNames(), getNumTokens(), LT(1), t, false, getFilename());
+    }
+    bool matchNotOrFail(int t) {
+        if (LA(1) != t) {
+            consume();
+            return true;
+        }
+        if (guessing > 0 || failSoftly) {
+            failed = true;
+            return false;
+        }
+        throw antlr::MismatchedTokenException(getTokenNames(), getNumTokens(), LT(1), t, true, getFilename());
+    }
+    bool matchOrFail(const antlr::BitSet& b) {
+        if (b.member(LA(1))) {
+            consume();
+            return true;
+        }
+        if (guessing > 0 || failSoftly) {
+            failed = true;
+            return false;
+        }
+        throw antlr::MismatchedTokenException(getTokenNames(), getNumTokens(), LT(1), b, false, getFilename());
+    }
+
     struct Rule {
         // Token for start element
         int elementToken = 0;
