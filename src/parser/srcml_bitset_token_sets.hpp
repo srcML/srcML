@@ -127,6 +127,11 @@ token_set(srcMLParser, decl_specifier_tokens_set,
 
 )
 
+token_set(srcMLParser, c_specifier_tokens_set,
+    srcMLParser::STATIC, srcMLParser::EXTERN, srcMLParser::INLINE, srcMLParser::CONST, srcMLParser::VOLATILE,
+    srcMLParser::REGISTER
+)
+
 token_set(srcMLParser, general_operator_tokens_set,
     srcMLParser::AS, srcMLParser::ASSIGNMENT, srcMLParser::AWAIT, srcMLParser::DELETE, srcMLParser::DESTOP,
     srcMLParser::DOTDOT, srcMLParser::DOTDOTDOT, srcMLParser::EQUAL, srcMLParser::IN, srcMLParser::IS,
