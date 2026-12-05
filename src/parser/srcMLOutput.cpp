@@ -10,6 +10,10 @@
  */
 
 #include <srcMLOutput.hpp>
+#include <array>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #undef CONST
 #undef VOID
 #undef DELETE
@@ -25,6 +29,82 @@
 #include <srcMLOutputElements.hpp>
 
 namespace {
+
+    // the characters of text that are newlines, or are escaped
+    constexpr auto special_text_chars = [] {
+        std::array<bool, 256> table{};
+        table['\n'] = true;
+        table['\r'] = true;
+        table['<'] = true;
+        table['>'] = true;
+        table['&'] = true;
+        return table;
+    }();
+
+    // token types whose text has no newline and no character that is escaped, e.g., a name, a ";", or a keyword
+    constexpr auto plain_text_types = [] {
+        std::array<bool, 1024> table{};
+        for (int type : { srcMLParserTokenTypes::NAME, srcMLParserTokenTypes::CONSTANTS, srcMLParserTokenTypes::WS,
+                          srcMLParserTokenTypes::LPAREN, srcMLParserTokenTypes::RPAREN, srcMLParserTokenTypes::LCURLY,
+                          srcMLParserTokenTypes::RCURLY, srcMLParserTokenTypes::LBRACKET, srcMLParserTokenTypes::RBRACKET,
+                          srcMLParserTokenTypes::TERMINATE, srcMLParserTokenTypes::COMMA, srcMLParserTokenTypes::PERIOD,
+                          srcMLParserTokenTypes::COLON, srcMLParserTokenTypes::EQUAL,
+                          srcMLParserTokenTypes::PREPROC, srcMLParserTokenTypes::MULTOPS, srcMLParserTokenTypes::SNOP,
+                          srcMLParserTokenTypes::BLOCK_COMMENT_START, srcMLParserTokenTypes::LINE_COMMENT_START,
+                          srcMLParserTokenTypes::DOXYGEN_COMMENT_START, srcMLParserTokenTypes::QMARK,
+                          srcMLParserTokenTypes::DESTOP, srcMLParserTokenTypes::DOTDOTDOT,
+                          srcMLParserTokenTypes::DEFINE, srcMLParserTokenTypes::INCLUDE, srcMLParserTokenTypes::ENDIF,
+                          srcMLParserTokenTypes::IFDEF, srcMLParserTokenTypes::IFNDEF, srcMLParserTokenTypes::UNDEF,
+                          srcMLParserTokenTypes::STRUCT, srcMLParserTokenTypes::UNION, srcMLParserTokenTypes::ENUM,
+                          srcMLParserTokenTypes::TYPEDEF, srcMLParserTokenTypes::STATIC, srcMLParserTokenTypes::EXTERN,
+                          srcMLParserTokenTypes::INLINE, srcMLParserTokenTypes::CONST, srcMLParserTokenTypes::VOID,
+                          srcMLParserTokenTypes::IF, srcMLParserTokenTypes::ELSE, srcMLParserTokenTypes::FOR,
+                          srcMLParserTokenTypes::WHILE, srcMLParserTokenTypes::DO, srcMLParserTokenTypes::SWITCH,
+                          srcMLParserTokenTypes::CASE, srcMLParserTokenTypes::DEFAULT, srcMLParserTokenTypes::BREAK,
+                          srcMLParserTokenTypes::CONTINUE, srcMLParserTokenTypes::GOTO, srcMLParserTokenTypes::RETURN,
+                          srcMLParserTokenTypes::SIZEOF })
+            table[type] = true;
+        return table;
+    }();
+
+    // token types whose text has no newline, but may have a character that is escaped
+    constexpr auto escaped_text_types = [] {
+        std::array<bool, 1024> table{};
+        for (int type : { srcMLParserTokenTypes::OPERATORS, srcMLParserTokenTypes::TRETURN, srcMLParserTokenTypes::REFOPS,
+                          srcMLParserTokenTypes::TEMPOPS, srcMLParserTokenTypes::TEMPOPE,
+                          srcMLParserTokenTypes::ASSIGNMENT, srcMLParserTokenTypes::STRING_START,
+                          srcMLParserTokenTypes::CHAR_START })
+            table[type] = true;
+        return table;
+    }();
+
+    // the position of the next newline or escaped character from p, or the size if none
+    std::size_t nextSpecial(const char* data, std::size_t p, std::size_t size) {
+
+#if defined(__ARM_NEON)
+        const uint8x16_t newline = vdupq_n_u8('\n');
+        const uint8x16_t cr = vdupq_n_u8('\r');
+        const uint8x16_t lt = vdupq_n_u8('<');
+        const uint8x16_t gt = vdupq_n_u8('>');
+        const uint8x16_t amp = vdupq_n_u8('&');
+        while (p + 16 <= size) {
+            const uint8x16_t c = vld1q_u8(reinterpret_cast<const uint8_t*>(data + p));
+            const uint8x16_t special = vorrq_u8(vorrq_u8(vorrq_u8(vceqq_u8(c, newline), vceqq_u8(c, cr)),
+                vorrq_u8(vceqq_u8(c, lt), vceqq_u8(c, gt))), vceqq_u8(c, amp));
+
+            const uint64_t found = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(special), 4)), 0);
+            if (found)
+                return p + static_cast<std::size_t>(__builtin_ctzll(found) / 4);
+
+            p += 16;
+        }
+#endif
+        while (p < size && !special_text_chars[static_cast<unsigned char>(data[p])])
+            ++p;
+
+        return p;
+    }
+
     void srcMLTextWriterWriteNamespace(xmlTextWriterPtr xout, const Namespace& ns) {
 
         std::string prefix = "xmlns";
@@ -36,22 +116,31 @@ namespace {
         xmlTextWriterWriteAttribute(xout, BAD_CAST prefix.data(), BAD_CAST ns.uri.data());
     }
 
-    // itoa-type function
-    inline const char* positoa(int n) {
+    // itoa-type function, into the end of the caller's buffer
+    inline std::string_view positoa(int n, char (&s)[sizeof(int) * 4]) {
 
-        // enough space to store int as string
-        static constexpr int SIZE = sizeof(int) * 4;
-        thread_local char s[SIZE] = { 0 };
+        static constexpr char pairs[] =
+            "00010203040506070809101112131415161718192021222324252627282930313233343536373839"
+            "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
+            "8081828384858687888990919293949596979899";
 
-        // create string backwards from 1's place
-        char* p = s + SIZE - 1;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
+        char* end = s + sizeof(s);
+        char* p = end;
+        unsigned int u = static_cast<unsigned int>(n);
+        while (u >= 100) {
+            const unsigned int pair = (u % 100) * 2;
+            u /= 100;
+            *--p = pairs[pair + 1];
+            *--p = pairs[pair];
+        }
+        if (u >= 10) {
+            *--p = pairs[u * 2 + 1];
+            *--p = pairs[u * 2];
+        } else {
+            *--p = static_cast<char>('0' + u);
+        }
 
-        // end of string that we are using
-        return p;
+        return std::string_view(p, static_cast<std::size_t>(end - p));
     }
 }
 
@@ -81,12 +170,6 @@ srcMLOutput::srcMLOutput(TokenStream* ints,
 {
     // open the output text writer stream
     xout = xmlNewTextWriter(output_buffer);
-
-    // output buffered for writing in blocks
-    outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
-    outbase = outbuf.get();
-    outptr = outbase;
-    outend = outbase + OUTPUT_BLOCK_SIZE;
 }
 
 /**
@@ -184,12 +267,101 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
     unit_hash = hash;
     unit_encoding = encoding;
 
+    // the tag text depends on the prefixes and on positions, so it is kept for the outputs of the thread with the same
+    // ones, except for the elements of other namespaces
+    std::string key(isoption(options, SRCML_PARSER_OPTION_POSITION) ? "p" : "n");
+    for (const auto& ns : namespaces) {
+        key += ns.prefix;
+        key += '\0';
+    }
+    if (key != table.key || tags.size() != elementTable().size()) {
+        tags.assign(elementTable().size(), TagText());
+        table.others.clear();
+        table.key = std::move(key);
+    } else {
+        for (const int type : table.others)
+            tags[type].kind = TagText::UNKNOWN;
+        table.others.clear();
+    }
+
+    // output buffered for writing in blocks
+    if (!outbuf)
+        outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
+    outbase = outptr = outbuf.get();
+    outend = outbase + OUTPUT_BLOCK_SIZE;
+
     writerPending = true;
     isConsumed = true;
 
-    Position currentPosition;
+    // the position of the text output so far, for the positions of elements
+    currentPosition = Position();
 
-    while (1) {
+    // the tokens are output a buffer at a time when the stream gives them that way, and positions are not needed
+    bool ended = false;
+    if (!isoption(options, SRCML_PARSER_OPTION_POSITION)) {
+        try {
+            while (!ended) {
+                TokenVector* tokens = input->nextTokens();
+                if (!tokens)
+                    break;
+
+                antlr::RefToken* token = tokens->begin();
+                antlr::RefToken* const last = tokens->end();
+                while (token != last) {
+
+                    token = outputFastRun(token, last);
+                    if (token == last)
+                        break;
+
+                    if ((*token)->getType() == antlr::Token::EOF_TYPE) {
+                        ended = true;
+                        break;
+                    }
+
+                    outputToken(*token);
+
+                    token->releaseInline();
+                    ++token;
+                }
+            }
+        } catch (...) {
+            const auto& buffer = input->getOutputBuffer();
+            for (const auto& token: *buffer) {
+                if (token)
+                    outputToken(token);
+            }
+            flushOutput();
+            throw;
+        }
+    }
+
+    // with positions, the tokens are also taken a buffer at a time, and moved into the queue of the position
+    if (isoption(options, SRCML_PARSER_OPTION_POSITION)) {
+        try {
+            while (!ended) {
+                TokenVector* tokens = input->nextTokens();
+                if (!tokens)
+                    break;
+
+                for (auto& token : *tokens) {
+                    if (!positionToken(token)) {
+                        ended = true;
+                        break;
+                    }
+                }
+            }
+        } catch (...) {
+            const auto& buffer = input->getOutputBuffer();
+            for (const auto& token: *buffer) {
+                if (token)
+                    outputToken(token);
+            }
+            flushOutput();
+            throw;
+        }
+    }
+
+    while (!ended) {
         try {
             const antlr::RefToken& token = input->nextToken();
 
@@ -202,69 +374,9 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
 
             } else {
 
-                if (token->getType() == antlr::Token::EOF_TYPE) {
-
-                    while (!tokenQueue.empty()) {
-                        outputToken(tokenQueue.front());
-                        tokenQueue.pop_front();
-                    }
-
+                antlr::RefToken queued = token;
+                if (!positionToken(queued))
                     break;
-                }
-
-                // text token
-                if (!findElement(token->getType())) {
-
-                    // update the text position
-                    currentPosition.append(token->getText(), tabsize);
-
-                    // save the text
-                    tokenQueue.push_back(token);
-
-                // start token but not empty
-                } else if (isstart(token) && !isempty(token)) {
-
-                    // set the start line/column
-                    token->setLine(currentPosition.line);
-                    token->setColumn(currentPosition.column + 1);
-
-                    // save open start elements
-                    startElementStack.push(token);
-
-                    // save the start element
-                    tokenQueue.push_back(token);
-
-                // start token but empty
-                } else if (isstart(token) && isempty(token)) {
-
-                    // save the empty element
-                    tokenQueue.push_back(token);
-
-                // end token
-                } else if (isend(token)) {
-
-                    // most recent start token that will match the current end token
-                    auto matchingStartElement = startElementStack.top();
-                    startElementStack.pop();
-
-                    // set the end line/column
-                    srcMLToken* qetoken = static_cast<srcMLToken*>(&(*matchingStartElement));
-                    qetoken->endline = currentPosition.line;
-                    qetoken->endcolumn = currentPosition.column;
-
-                    // save the end token
-                    tokenQueue.push_back(token);
-
-                    // if there are no open elements, then we are at the root
-                    // and can output all elements in the queue
-                    if (startElementStack.empty()) {
-
-                        while (!tokenQueue.empty()) {
-                            outputToken(tokenQueue.front());
-                            tokenQueue.pop_front();
-                        }
-                    }
-                }
             }
         } catch (...) {
             const auto& buffer = input->getOutputBuffer();
@@ -614,45 +726,46 @@ inline void srcMLOutput::processText(std::string_view str) {
 
     closeStartTag();
 
-    // count lines of code, where "\r\n" and "\r" are newlines as in XML parsing
-    for (const auto c : str) {
-        if (c == '\n') {
-            if (!srcLastCR)
+    // in one pass, count lines of code, where "\r\n" and "\r" are newlines as in XML parsing, and output any '<',
+    // '>', or '&', with any text before
+    const char* data = str.data();
+    const std::size_t size = str.size();
+    std::size_t lastp = 0;
+    for (std::size_t p = nextSpecial(data, 0, size); p < size; p = nextSpecial(data, p + 1, size)) {
+
+        const unsigned char c = static_cast<unsigned char>(data[p]);
+        switch (c) {
+        case '\n':
+            if (p > 0 ? data[p - 1] != '\r' : !srcLastCR)
                 ++srcNewlines;
-            srcPartialLine = false;
-            srcLastCR = false;
-        } else if (c == '\r') {
+            break;
+
+        case '\r':
             ++srcNewlines;
-            srcPartialLine = false;
-            srcLastCR = true;
-        } else {
-            srcPartialLine = true;
-            srcLastCR = false;
+            break;
+
+        default:
+            outputRaw(&data[lastp], p - lastp);
+
+            if (c == '<')
+                outputRaw("&lt;"sv);
+            else if (c == '>')
+                outputRaw("&gt;"sv);
+            else
+                outputRaw("&amp;"sv);
+
+            lastp = p + 1;
+            break;
         }
     }
 
-    // output any '<', '>', or '&', or any text before
-    std::size_t p = 0;
-    auto lastp = p;
-    while ((p = str.find_first_of("<>&"sv, p)) != str.npos) {
-
-        // output section before
-        outputRaw(&str.data()[lastp], (int) (p - lastp));
-
-        // output special characters
-        if (str[p] == '<') {
-            outputRaw("&lt;", (int) "&lt;"sv.size());
-        } else if (str[p] == '>') {
-            outputRaw("&gt;", (int) "&gt;"sv.size());
-        } else if (str[p] == '&') {
-            outputRaw("&amp;", (int) "&amp;"sv.size());
-        }
-        ++p;
-        lastp = p;
-    }
+    // the line ends with the last character
+    const char last = data[size - 1];
+    srcPartialLine = last != '\n' && last != '\r';
+    srcLastCR = last == '\r';
 
     // output remaining text after last '<', '>', or '&', or the entire string if these do not occur
-    outputRaw(&str.data()[lastp], (int) (str.size() - lastp));
+    outputRaw(&data[lastp], size - lastp);
 }
 
 /**
@@ -675,7 +788,28 @@ inline void srcMLOutput::processText(const char* s, int size) {
  */
 inline void srcMLOutput::processText(const antlr::RefToken& token) {
 
-    processText(token->getText());
+    const auto& plain = plain_text_types;
+    const std::string_view text = token->getText();
+    const int type = token->getType();
+    if (type >= 0 && type < (int) plain.size() && plain[type] && !text.empty()) {
+        closeStartTag();
+        srcPartialLine = true;
+        srcLastCR = false;
+        outputRaw(text);
+        return;
+    }
+
+    if (type == srcMLParserTokenTypes::EOL && !text.empty() && text[0] == '\n') {
+        closeStartTag();
+        if (!srcLastCR)
+            ++srcNewlines;
+        srcPartialLine = text.size() > 1;
+        srcLastCR = false;
+        outputRaw(text);
+        return;
+    }
+
+    processText(text);
 }
 
 /**
@@ -684,42 +818,42 @@ inline void srcMLOutput::processText(const antlr::RefToken& token) {
  *
  * Callback to process/output token as text with position information.
  */
-void srcMLOutput::addPosition(const antlr::RefToken& token) {
+void srcMLOutput::addPosition(const antlr::RefToken&) {
 
-    srcMLToken* stoken = static_cast<srcMLToken*>(&(*token));
+    if (!outputEntry)
+        return;
+    const Position& start = outputEntry->start;
+    const Position& end = outputEntry->end;
 
     // how we detect empty elements: the position is wrong
-    if (stoken->endline < stoken->getLine() || (stoken->endline == stoken->getLine() && stoken->endcolumn < stoken->getColumn()))
+    if (end.line < start.line || (end.line == start.line && end.column < start.column))
             return;
 
     // highly optimized as this is output for every start tag
+    char digits[sizeof(int) * 4];
     // position start attribute, e.g. pos:start="1:4"
     outputRaw(startAttribute.data(), (int) startAttribute.size());
-    outputRaw(positoa(token->getLine()));
+    outputRaw(positoa(start.line, digits));
     outputRaw(":", 1);
-    outputRaw(positoa(token->getColumn()));
+    outputRaw(positoa(start.column, digits));
     outputRaw("\"", 1);
 
     // position end attribute, e.g. pos:end="2:1"
     outputRaw(endAttribute.data(), (int) endAttribute.size());
-    if (token->getLine() > stoken->endline) {
+    if (start.line > end.line) {
         outputRaw("INVALID_POS(");
     }
-    outputRaw(positoa(stoken->endline));
-    if (token->getLine() > stoken->endline) {
+    outputRaw(positoa(end.line, digits));
+    if (start.line > end.line) {
         outputRaw(")");
     }
     outputRaw(":", 1);
-    outputRaw(positoa(stoken->endcolumn));
+    outputRaw(positoa(end.column, digits));
     outputRaw("\"", 1);
 }
 
-void srcMLOutput::processToken(const antlr::RefToken& token, std::string_view name, std::string_view prefix, const char* attr_name1, const char* attr_value1,
+void srcMLOutput::processToken(const antlr::RefToken& token, const TagText& tag, const char* attr_name1, const char* attr_value1,
                                 const char* attr_name2, const char* attr_value2) {
-
-    // no name, no token
-    if (name.empty())
-        return;
 
     bool isposition = isoption(options, SRCML_PARSER_OPTION_POSITION);
 
@@ -733,37 +867,28 @@ void srcMLOutput::processToken(const antlr::RefToken& token, std::string_view na
             srcLastCR = false;
         }
 
-        outputRaw("<", 1);
-        if (!prefix.empty()) {
-            outputRaw(prefix);
-            outputRaw(":", 1);
-        }
-        outputRaw(name);
-        openElements.emplace_back(prefix, name);
+        outputRaw(tag.start);
+        pushOpenElement(token->getType());
         startTagOpen = true;
 
-        if (attr_name1)
+        if (attr_name1 && !tag.fast)
             outputAttribute(attr_name1, attr_value1);
 
-        if (attr_name2)
+        if (attr_name2 && !tag.fast)
             outputAttribute(attr_name2, attr_value2);
 
         if (isposition) {
 
             // save start and end positions for any future previous type
-            if (token->getType() == srcMLParserTokenTypes::STYPE) {
-                lastTypeStartPosition = Position(token->getLine(), token->getColumn());
-                srcMLToken* qetoken = static_cast<srcMLToken*>(&(*token));
-                lastTypeEndPosition = Position(qetoken->endline, qetoken->endcolumn);
+            if (token->getType() == srcMLParserTokenTypes::STYPE && outputEntry) {
+                lastTypeStartPosition = outputEntry->start;
+                lastTypeEndPosition = outputEntry->end;
             }
 
             // previous type get start and end positions from previous, well type
-            if (token->getType() == srcMLParserTokenTypes::STYPEPREV) {
-                token->setLine(lastTypeStartPosition.line);
-                token->setColumn(lastTypeStartPosition.column);
-                srcMLToken* qetoken = static_cast<srcMLToken*>(&(*token));
-                qetoken->endline = lastTypeEndPosition.line;
-                qetoken->endcolumn = lastTypeEndPosition.column;
+            if (token->getType() == srcMLParserTokenTypes::STYPEPREV && outputEntry) {
+                outputEntry->start = lastTypeStartPosition;
+                outputEntry->end = lastTypeEndPosition;
             }
 
             // if position attributes for non-empty start elements
@@ -775,7 +900,7 @@ void srcMLOutput::processToken(const antlr::RefToken& token, std::string_view na
     if (!isstart(token) || isempty(token)) {
 
         // no open element in the unit, so end the text writer element
-        if (openElements.empty()) {
+        if (openCount == 0) {
             flushOutput();
             xmlTextWriterEndElement(xout);
             writerPending = false;
@@ -786,28 +911,14 @@ void srcMLOutput::processToken(const antlr::RefToken& token, std::string_view na
             outputRaw("/>", 2);
             startTagOpen = false;
         } else {
-            const auto& [eprefix, ename] = openElements.back();
-            outputRaw("</", 2);
-            if (!eprefix.empty()) {
-                outputRaw(eprefix);
-                outputRaw(":", 1);
-            }
-            outputRaw(ename);
-            outputRaw(">", 1);
+            outputRaw(tags[openElements[openCount - 1]].end);
         }
-        openElements.pop_back();
+        --openCount;
     }
 }
 
-/**
- * findElement
- * @param type token type
- *
- * @returns output element of the token type with a name, or null if a text token
- */
-const srcMLOutput::ElementInfo* srcMLOutput::findElement(int type) {
+const std::vector<srcMLOutput::ElementInfo>& srcMLOutput::elementTable() {
 
-    // table indexed by token type, built from the element map
     static const std::vector<ElementInfo> table = [] {
         std::vector<ElementInfo> table;
         for (const auto& [elementType, element] : process) {
@@ -820,38 +931,436 @@ const srcMLOutput::ElementInfo* srcMLOutput::findElement(int type) {
         return table;
     }();
 
+    return table;
+}
+
+const srcMLOutput::ElementInfo* srcMLOutput::findElement(int type) {
+
+    const std::vector<ElementInfo>& table = elementTable();
+
     return type >= 0 && type < (int) table.size() && table[type].element ? &table[type] : nullptr;
 }
 
-/**
- * outputToken
- * @param token token to output
- *
- * Get callback that output token and output.
- */
-inline void srcMLOutput::outputToken(const antlr::RefToken& token) {
+ANTLR_ALWAYS_INLINE void srcMLOutput::outputToken(const antlr::RefToken& token) {
 
-    // unit element is handled specially
-    if (srcMLParserTokenTypes::SUNIT == token->getType())
-        return;
-
-    // find the token in the element map. If found and it has a name, then process the token
-    if (const ElementInfo* info = findElement(token->getType())) {
-        const Element& eparts = *info->element;
-
-        // process the token using the fields in the element
-        processToken(token, info->name,
-                    // use getPrefix() to record that this prefix was used
-                    namespaces[eparts.prefix].getPrefix(),
-                    eparts.attr_name,
-                    // if attribute name and no value, then take text from token
-                    eparts.attr_name && eparts.attr_value ? eparts.attr_value : token->getText().data(),
-                    eparts.attr2_name,
-                    eparts.attr2_value);
-
+    const int type = token->getType();
+    if (type < 0 || type >= (int) tags.size()) {
+        processText(token);
         return;
     }
 
-    // remainder are treated as text tokens
-    processText(token);
+    if (tags[type].kind == TagText::UNKNOWN)
+        classifyType(type);
+
+    TagText& tag = tags[type];
+    const TagText::Kind kind = tag.kind;
+
+    if (kind == TagText::FAST && outputFastTag(token, tag, type))
+        return;
+
+    if (kind == TagText::PLAIN) {
+        outputPlainText(token);
+        return;
+    }
+
+    if (kind == TagText::NEWLINE) {
+        outputNewline(token);
+        return;
+    }
+
+    if (kind == TagText::ESCAPED) {
+        outputOperator(token);
+        return;
+    }
+
+    if (kind == TagText::TEXT) {
+        processText(token);
+        return;
+    }
+
+    if (kind == TagText::SKIP)
+        return;
+
+    const Element& eparts = *tag.element;
+
+    processToken(token, tag,
+                eparts.attr_name,
+                eparts.attr_name && eparts.attr_value ? eparts.attr_value : token->getText().data(),
+                eparts.attr2_name,
+                eparts.attr2_value);
+}
+
+ANTLR_ALWAYS_INLINE void srcMLOutput::outputPlainText(const antlr::RefToken& token) {
+
+    const std::string_view text = token->getText();
+    if (text.empty())
+        return;
+    closeStartTag();
+    srcPartialLine = true;
+    srcLastCR = false;
+    outputRaw(text);
+}
+
+ANTLR_ALWAYS_INLINE void srcMLOutput::outputNewline(const antlr::RefToken& token) {
+
+    const std::string_view text = token->getText();
+    if (text.empty() || text[0] != '\n') {
+        processText(text);
+        return;
+    }
+    closeStartTag();
+    if (!srcLastCR)
+        ++srcNewlines;
+    srcPartialLine = text.size() > 1;
+    srcLastCR = false;
+    outputRaw(text);
+}
+
+ANTLR_ALWAYS_INLINE void srcMLOutput::outputOperator(const antlr::RefToken& token) {
+
+    const std::string_view text = token->getText();
+    for (const char c : text) {
+        if (special_text_chars[static_cast<unsigned char>(c)]) {
+            processOperator(text);
+            return;
+        }
+    }
+    if (text.empty())
+        return;
+    closeStartTag();
+    srcPartialLine = true;
+    srcLastCR = false;
+    outputRaw(text);
+}
+
+void srcMLOutput::processOperator(std::string_view text) {
+
+    if (text.empty())
+        return;
+
+    closeStartTag();
+    srcPartialLine = true;
+    srcLastCR = false;
+
+    for (const char& c : text) {
+        if (c == '<')
+            outputRaw("&lt;"sv);
+        else if (c == '>')
+            outputRaw("&gt;"sv);
+        else if (c == '&')
+            outputRaw("&amp;"sv);
+        else
+            outputRaw(&c, 1);
+    }
+}
+
+bool srcMLOutput::outputFastTag(const antlr::RefToken& token, const TagText& tag, int type) {
+
+    if (!tag.fast || isoption(options, SRCML_PARSER_OPTION_POSITION))
+        return false;
+
+    if (isstart(token) && !isempty(token)) {
+        closeStartTag();
+        outputRaw(tag.start);
+        pushOpenElement(type);
+        startTagOpen = true;
+        return true;
+    }
+
+    if (isend(token) && openCount > 0) {
+        if (startTagOpen) {
+            outputRaw("/>", 2);
+            startTagOpen = false;
+        } else {
+            outputRaw(tags[openElements[openCount - 1]].end);
+        }
+        --openCount;
+        return true;
+    }
+
+    return false;
+}
+
+ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken* token, antlr::RefToken* const last) {
+
+    char* out = outptr;
+    char* const end = outend - std::min<ptrdiff_t>(TAG_PADDING, outend - outptr);
+    bool open = startTagOpen;
+    bool partialLine = srcPartialLine;
+    bool lastCR = srcLastCR;
+    int newlines = srcNewlines;
+    size_t count = openCount;
+    int* const elements = openElements.data();
+    const size_t capacity = openElements.size();
+    const TagText* const table = tags.data();
+    const int tableSize = static_cast<int>(tags.size());
+    const bool pending = writerPending;
+
+    for (; token != last; ++token) {
+
+        const antlr::Token& current = *token->get();
+        const int type = current.getType();
+        if (type < 0 || type >= tableSize)
+            break;
+
+        const TagText& tag = table[type];
+        if (tag.kind == TagText::FAST) {
+
+            if (current.category == STARTTOKEN) {
+
+                if (count == capacity || (!open && pending))
+                    break;
+                const std::string_view text = open ? tag.closedStart : tag.start;
+                if (text.size() > static_cast<size_t>(end - out))
+                    break;
+                out = copyTag(out, text.data(), text.size());
+                elements[count++] = type;
+                open = true;
+
+            } else if (current.category == ENDTOKEN && count != 0) {
+
+                const std::string_view text = open ? EMPTY_END : table[elements[count - 1]].end;
+                if (text.size() > static_cast<size_t>(end - out))
+                    break;
+                out = copyTag(out, text.data(), text.size());
+                open = false;
+                --count;
+
+            } else {
+                break;
+            }
+
+            token->releaseInline();
+            continue;
+
+        } else if (tag.kind == TagText::PLAIN || tag.kind == TagText::NEWLINE) {
+
+            const std::string_view text = current.getText();
+            const bool newline = tag.kind == TagText::NEWLINE;
+            if (text.empty()) {
+                if (newline)
+                    break;
+                token->releaseInline();
+                continue;
+            }
+            if ((newline && text[0] != '\n') || (!open && pending) || text.size() + 1 > static_cast<size_t>(end - out))
+                break;
+            if (open) {
+                *out++ = '>';
+                open = false;
+            }
+            if (newline) {
+                if (!lastCR)
+                    ++newlines;
+                partialLine = text.size() > 1;
+            } else {
+                partialLine = true;
+            }
+            lastCR = false;
+            out = copyRaw(out, text.data(), text.size());
+
+        } else {
+            break;
+        }
+
+        token->releaseInline();
+    }
+
+    outptr = out;
+    startTagOpen = open;
+    srcPartialLine = partialLine;
+    srcLastCR = lastCR;
+    srcNewlines = newlines;
+    openCount = count;
+
+    return token;
+}
+
+void srcMLOutput::buildTagText(int type, std::string_view prefix, std::string_view name, const Element* attributes) {
+
+    std::string qname;
+    if (!prefix.empty()) {
+        qname += prefix;
+        qname += ':';
+    }
+    qname += name;
+
+    std::string attrs;
+    if (attributes) {
+        for (const auto& [attr, value] : { std::pair{ attributes->attr_name, attributes->attr_value },
+                                            std::pair{ attributes->attr2_name, attributes->attr2_value } }) {
+            if (!attr)
+                continue;
+            attrs += ' ';
+            attrs += attr;
+            attrs += "=\"";
+            attrs += value;
+            attrs += '"';
+        }
+    }
+
+    const std::string& start = tagStorage.emplace_back("><" + qname + attrs);
+    const std::string& end = tagStorage.emplace_back("</" + qname + ">");
+    tags[type].closedStart = start;
+    tags[type].start = std::string_view(start).substr(1);
+    tags[type].end = end;
+}
+
+void srcMLOutput::classifyType(int type) {
+
+    TagText& tag = tags[type];
+
+    const ElementInfo* info = findElement(type);
+    if (!info) {
+        if (type < (int) plain_text_types.size() && plain_text_types[type])
+            tags[type].kind = TagText::PLAIN;
+        else if (type < (int) escaped_text_types.size() && escaped_text_types[type])
+            tags[type].kind = TagText::ESCAPED;
+        else if (type == srcMLParserTokenTypes::EOL)
+            tags[type].kind = TagText::NEWLINE;
+        else
+            tags[type].kind = TagText::TEXT;
+        return;
+    }
+
+    if (type == srcMLParserTokenTypes::SUNIT || info->name.empty()) {
+        tags[type].kind = TagText::SKIP;
+        return;
+    }
+
+    tag.element = info->element;
+
+    auto constant = [](const char* name, const char* value) {
+        if (!name)
+            return true;
+        if (!value)
+            return false;
+        for (const char* p = value; *p; ++p) {
+            if (*p < 0x20 || *p >= 0x7F || *p == '&' || *p == '<' || *p == '>' || *p == '"')
+                return false;
+        }
+        return true;
+    };
+    tag.fast = constant(info->element->attr_name, info->element->attr_value)
+               && constant(info->element->attr2_name, info->element->attr2_value)
+               && type != srcMLParserTokenTypes::CONTROL_CHAR;
+
+    struct CachedTag {
+        std::string prefix;
+        std::string closedStart;
+        std::string end;
+        bool built = false;
+    };
+    static thread_local std::vector<CachedTag> cache;
+    if (cache.size() <= (size_t) type)
+        cache.resize(tags.size());
+    CachedTag& cached = cache[type];
+    const std::string_view prefix = namespaces[info->element->prefix].getPrefix();
+    if (!cached.built || cached.prefix != prefix) {
+        buildTagText(type, prefix, info->name, tag.fast ? info->element : nullptr);
+        cached.prefix = prefix;
+
+        cached.closedStart = tag.closedStart;
+        cached.closedStart.append(TAG_PADDING, '\0');
+        cached.end = tag.end;
+        cached.end.append(TAG_PADDING, '\0');
+        cached.built = true;
+    }
+    tag.closedStart = std::string_view(cached.closedStart.data(), cached.closedStart.size() - TAG_PADDING);
+    tag.start = tag.closedStart.substr(1);
+    tag.end = std::string_view(cached.end.data(), cached.end.size() - TAG_PADDING);
+    tag.kind = tag.fast && !isoption(options, SRCML_PARSER_OPTION_POSITION) ? TagText::FAST : TagText::ELEMENT;
+
+    if (info->element->prefix != SRC)
+        table.others.push_back(type);
+}
+
+bool srcMLOutput::isTextType(int type) {
+
+    if (type < 0 || type >= (int) tags.size())
+        return true;
+
+    if (tags[type].kind == TagText::UNKNOWN)
+        classifyType(type);
+
+    return TagText::isText(tags[type].kind);
+}
+
+bool srcMLOutput::positionToken(antlr::RefToken& token) {
+
+    if (token->getType() == antlr::Token::EOF_TYPE) {
+
+        outputQueue();
+        return false;
+    }
+
+    if (isTextType(token->getType())) {
+
+        currentPosition.append(token->getText(), tabsize);
+
+        tokenQueue.push_back(QueuedToken{ std::move(token) });
+
+    } else if (isstart(token) && !isempty(token)) {
+
+        startElementStack.push_back(tokenQueue.size());
+
+        tokenQueue.push_back(QueuedToken{ std::move(token), Position(currentPosition.line, currentPosition.column + 1) });
+
+    } else if (isstart(token) && isempty(token)) {
+
+        tokenQueue.push_back(QueuedToken{ std::move(token) });
+
+    } else if (isend(token)) {
+
+        tokenQueue[startElementStack.back()].end = Position(currentPosition.line, currentPosition.column);
+        startElementStack.pop_back();
+
+        tokenQueue.push_back(QueuedToken{ std::move(token) });
+
+        if (startElementStack.empty())
+            outputQueue();
+    }
+
+    return true;
+}
+
+void srcMLOutput::outputQueue() {
+
+    for (auto& queued : tokenQueue) {
+        outputEntry = &queued;
+        outputPositionToken(queued.token);
+    }
+    outputEntry = nullptr;
+    tokenQueue.clear();
+}
+
+void srcMLOutput::outputPositionToken(const antlr::RefToken& token) {
+
+    const int type = token->getType();
+    if (type < 0 || type >= (int) tags.size() || TagText::isText(tags[type].kind)) {
+        processText(token);
+        return;
+    }
+
+    if (tags[type].kind == TagText::ELEMENT && token->category == STARTTOKEN && type != srcMLParserTokenTypes::STYPE
+        && type != srcMLParserTokenTypes::STYPEPREV) {
+
+        const TagText& tag = tags[type];
+        if (tag.fast) {
+            closeStartTag();
+            outputRaw(tag.start);
+            pushOpenElement(type);
+            startTagOpen = true;
+            addPosition(token);
+            return;
+        }
+    }
+
+    outputToken(token);
+}
+
+srcMLOutput::TagTable& srcMLOutput::tagTable() {
+
+    static thread_local TagTable table;
+    return table;
 }

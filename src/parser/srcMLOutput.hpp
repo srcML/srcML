@@ -146,6 +146,18 @@ private:
     // adds the position attributes to a token
     void addPosition(const antlr::RefToken& token);
 
+    // output the text of an operator, out of the way of the output of the other tokens
+    ANTLR_NOINLINE void processOperator(std::string_view text);
+
+    // text with nothing escaped and no newline, output directly
+    void outputPlainText(const antlr::RefToken& token);
+
+    // a newline and any indentation, output directly
+    void outputNewline(const antlr::RefToken& token);
+
+    // an operator, output directly when no character is escaped
+    void outputOperator(const antlr::RefToken& token);
+
     // close any start tag not yet closed with '>'
     void closeStartTag();
 
@@ -174,6 +186,26 @@ private:
         } else if (size > 16) {
             memcpy(out, s, 16);
             memcpy(out + size - 16, s + size - 16, 16);
+        }
+
+        return out + size;
+    }
+
+    // bytes after the text of each tag, so a tag is copied in fixed-size pieces, and the room kept for them at the end
+    // of the output buffer
+    static constexpr size_t TAG_PADDING = 32;
+
+    // the end of an empty element, padded as the text of a tag
+    static constexpr std::string_view EMPTY_END{ "/>\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 2 };
+
+    // copy the text of a tag to the output buffer, which has room for them, and the position after the text
+    ANTLR_ALWAYS_INLINE static char* copyTag(char* out, const char* s, size_t size) {
+
+        memcpy(out, s, 16);
+        if (size > 16) {
+            memcpy(out + 16, s + 16, 16);
+            if (size > 32)
+                memcpy(out + 32, s + 32, size - 32);
         }
 
         return out + size;
@@ -262,13 +294,32 @@ private:
     bool startedOutput = false;
 
     // queue tokens for position calculation
-    std::deque<antlr::RefToken> tokenQueue;
+    struct QueuedToken {
+        antlr::RefToken token;
+        Position start{ 0, 0 };
+        Position end{ 0, 0 };
+    };
+    std::vector<QueuedToken> tokenQueue;
+
+    // the queued token being output, for its positions
+    QueuedToken* outputEntry = nullptr;
+
+    // position of the text queued so far
+    Position currentPosition;
 
     // stack of start elements for position calculation
-    std::stack<antlr::RefToken> startElementStack;
+    std::vector<std::size_t> startElementStack;
 
-    // elements in the unit written directly to the output buffer as (prefix, name)
-    std::vector<std::pair<std::string_view, std::string_view>> openElements;
+    // elements in the unit written directly to the output buffer, by token type, with the number open
+    std::vector<int> openElements;
+    size_t openCount = 0;
+
+    ANTLR_ALWAYS_INLINE void pushOpenElement(int type) {
+        if (openCount == openElements.size())
+            growOpenElements();
+        openElements[openCount++] = type;
+    }
+    ANTLR_NOINLINE void growOpenElements() { openElements.resize(openCount * 2 + 32); }
 
     // start tag of the innermost open element is not yet closed with '>'
     bool startTagOpen = false;
@@ -303,8 +354,56 @@ private:
     Position lastTypeEndPosition;
     Position lastTypeStartPosition;
 
+    // the start of the start tag, e.g., "<src:name", and the end tag, e.g., "</src:name>", of an element
+    struct TagText {
+        std::string_view start;
+        std::string_view end;
+
+        // the start of the start tag after the '>' of a start tag not yet closed, e.g., "><src:name"
+        std::string_view closedStart;
+
+        // what the token type is: unknown, text, not output, or an element, where text without a newline or an escaped
+        // character, a newline with its indentation, an operator, and an element whose start and end tags are output
+        // directly without positions, are output directly
+        enum Kind : unsigned char { UNKNOWN, TEXT, SKIP, ELEMENT, PLAIN, NEWLINE, FAST, ESCAPED };
+        static bool isText(Kind kind) { return kind == TEXT || kind == PLAIN || kind == NEWLINE || kind == ESCAPED; }
+        Kind kind = UNKNOWN;
+
+        // an element without attributes, whose start and end tags are output directly
+        bool fast = false;
+
+        // the output element of an element
+        const Element* element = nullptr;
+    };
+
+    // the tag text of each element by token type, built when first output with the prefix in use
+    struct TagTable {
+        std::vector<TagText> tags;
+        std::string key;
+        std::vector<int> others;
+    };
+    static TagTable& tagTable();
+    TagTable& table = tagTable();
+    std::vector<TagText>& tags = table.tags;
+
+    // the start or end tag of an element without attributes, and without positions, output directly
+    bool outputFastTag(const antlr::RefToken& token, const TagText& tag, int type);
+
+    // a run of tokens that are tags of elements without attributes, plain text, or newlines, output directly
+    antlr::RefToken* outputFastRun(antlr::RefToken* token, antlr::RefToken* last);
+
+    // build the tag text of the element of the token type
+    void buildTagText(int type, std::string_view prefix, std::string_view name, const Element* attributes);
+
+    // find what the token type is, and for an element, build its tag text
+    void classifyType(int type);
+    bool isTextType(int type);
+    bool positionToken(antlr::RefToken& token);
+    void outputPositionToken(const antlr::RefToken& token);
+    void outputQueue();
+
     // token handler
-    void processToken(const antlr::RefToken& token, std::string_view name, std::string_view prefix,
+    void processToken(const antlr::RefToken& token, const TagText& tag,
                       const char* attr_name1, const char* attr_value1,
                       const char* attr_name2, const char* attr_value2);
 
@@ -320,8 +419,14 @@ private:
         std::string_view name;
     };
 
+    // output elements indexed by token type
+    static const std::vector<ElementInfo>& elementTable();
+
     // output element for token type, or null if text
     static const ElementInfo* findElement(int type);
+
+    // tag text string storage that does not move as it grows
+    std::deque<std::string> tagStorage;
 };
 
 #endif
