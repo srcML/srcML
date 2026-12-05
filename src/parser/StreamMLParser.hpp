@@ -75,6 +75,20 @@ public:
     */
     void startElement(int id) {
 
+        if (ModeStack::canPush() && !srcMLParser::guessing && output().hasRoom(skip().size() + 1)) {
+            if (const antlr::RefToken* shared = sharedElementToken(id, STARTTOKEN)) {
+                output().appendMoved(skip());
+                output().emplace_back_fitting(*shared);
+                ModeStack::push(id);
+                return;
+            }
+        }
+
+        startElementSlow(id);
+    }
+
+    ANTLR_NOINLINE void startElementSlow(int id) {
+
         srcMLParser::push(id);
         pushSTokenFlush(id);
     }
@@ -99,6 +113,21 @@ public:
      * End an element id (xml tag).
      */
     void endElement(int id) {
+
+        if (!srcMLParser::guessing && id != srcMLParser::SNOP && id != srcMLParser::SONAME && !output().full()
+            && !(srcMLParser::getMode() & (srcMLParser::MODE_ISSUE_EMPTY_AT_POP | srcMLParser::MODE_INCLUDE_ATTRIBUTE)).any()
+            && !st.empty() && elements.size() > st.back().elementsStart) {
+            if (const antlr::RefToken* shared = sharedElementToken(id, ENDTOKEN)) {
+                output().emplace_back(*shared);
+                elements.pop_back();
+                return;
+            }
+        }
+
+        endElementSlow(id);
+    }
+
+    ANTLR_NOINLINE void endElementSlow(int id) {
 
         if((srcMLParser::getMode() & srcMLParser::MODE_ISSUE_EMPTY_AT_POP).any())
             pushSToken(id);
