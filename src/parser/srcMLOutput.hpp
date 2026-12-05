@@ -37,7 +37,8 @@ enum PREFIXES { SRC,
        POS,
        OMP,
        TS,
-       JSX
+       JSX,
+       OPENPULSE
 };
 
 class srcMLOutput;

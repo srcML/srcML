@@ -438,6 +438,52 @@ tokens {
     CMAKE_RCURLY;
     CMAKE_SCOPE_FOR;
     CMAKE_ZIP_LISTS;
+
+    // OpenQASM
+    QASM_BARRIER;
+    QASM_BOX;
+    QASM_CALIBRATION;
+    QASM_DEFCAL;
+    QASM_DEFCALGRAMMAR;
+    QASM_DELAY;
+    QASM_END;
+    QASM_EXTERN;
+    QASM_FUNCTION;
+    QASM_GATE;
+    QASM_IN;
+    QASM_INCLUDE;
+    QASM_MEASURE;
+    QASM_NOP;
+    QASM_PRAGMA;
+    QASM_RESET;
+    QASM_VERSION;
+
+    QASM_ARROW;
+    QASM_ATSIGN;
+
+    QASM_QUBIT;
+    QASM_QREG;
+    QASM_INT;
+    QASM_UINT;
+    QASM_FLOAT;
+    QASM_BIT;
+    QASM_CREG;
+    QASM_BOOL;
+    QASM_ANGLE;
+    QASM_COMPLEX;
+    QASM_DURATION;
+    QASM_ARRAY;
+    QASM_STRETCH;
+    QASM_WAVEFORM;
+    QASM_PORT;
+    QASM_FRAME;
+    QASM_LET;
+
+    QASM_CONST;
+    QASM_INPUT;
+    QASM_MUTABLE;
+    QASM_OUTPUT;
+    QASM_READONLY;
 }
 
 {
@@ -638,7 +684,7 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
 
         { "while"        , WHILE         , LANGUAGE_ALL },
         { "for"          , FOR           , LANGUAGE_ALL },
-        { "do"           , DO            , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "do"           , DO            , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
 
         { "break"        , BREAK         , LANGUAGE_ALL },
         { "continue"     , CONTINUE      , LANGUAGE_ALL },
@@ -649,9 +695,9 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
 
         { "return"       , RETURN        , LANGUAGE_ALL },
 
-        { "enum"         , ENUM          , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "enum"         , ENUM          , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
 
-        { "static"       , STATIC        , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "static"       , STATIC        , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
         { "const"        , CONST         , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
  
         // operators and special characters
@@ -736,12 +782,12 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
         { "__asm__"      , ASM            , LANGUAGE_C_FAMILY },
         { "__asm"        , VISUAL_CXX_ASM , LANGUAGE_C_FAMILY },
 
-        { "goto"         , GOTO           , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_JAVASCRIPT },
+        { "goto"         , GOTO           , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_JAVASCRIPT & ~LANGUAGE_OPENQASM },
         { "sizeof"       , SIZEOF         , LANGUAGE_C_FAMILY },
 
         { "register"     , REGISTER       , LANGUAGE_C | LANGUAGE_CXX },
         { "mutable"      , MUTABLE        , LANGUAGE_CXX },
-        { "volatile"     , VOLATILE       , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "volatile"     , VOLATILE       , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
         { "__volatile__" , VOLATILE       , LANGUAGE_C_FAMILY },
         { "auto"         , AUTO           , LANGUAGE_CXX | LANGUAGE_C },
         { "__attribute__", C_ATTRIBUTE    , LANGUAGE_CXX | LANGUAGE_C },
@@ -1161,6 +1207,55 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
         { "RANGE"        , CMAKE_RANGE       , LANGUAGE_CMAKE },
         { "SCOPE_FOR"    , CMAKE_SCOPE_FOR   , LANGUAGE_CMAKE },
         { "ZIP_LISTS"    , CMAKE_ZIP_LISTS   , LANGUAGE_CMAKE },
+
+        // OpenQASM
+        { "barrier"      , QASM_BARRIER       , LANGUAGE_OPENQASM },
+        { "box"          , QASM_BOX           , LANGUAGE_OPENQASM },
+        { "cal"          , QASM_CALIBRATION   , LANGUAGE_OPENQASM },
+        { "def"          , QASM_FUNCTION      , LANGUAGE_OPENQASM },
+        { "defcal"       , QASM_DEFCAL        , LANGUAGE_OPENQASM },
+        { "defcalgrammar", QASM_DEFCALGRAMMAR , LANGUAGE_OPENQASM },
+        { "delay"        , QASM_DELAY         , LANGUAGE_OPENQASM },
+        { "end"          , QASM_END           , LANGUAGE_OPENQASM },
+        { "extern"       , QASM_EXTERN        , LANGUAGE_OPENQASM },
+        { "gate"         , QASM_GATE          , LANGUAGE_OPENQASM },
+        { "in"           , QASM_IN            , LANGUAGE_OPENQASM },
+        { "include"      , QASM_INCLUDE       , LANGUAGE_OPENQASM },
+        { "measure"      , QASM_MEASURE       , LANGUAGE_OPENQASM },
+        { "nop"          , QASM_NOP           , LANGUAGE_OPENQASM },
+        { "OPENQASM"     , QASM_VERSION       , LANGUAGE_OPENQASM },
+        { "pragma"       , QASM_PRAGMA        , LANGUAGE_OPENQASM },
+        { "reset"        , QASM_RESET         , LANGUAGE_OPENQASM },
+
+        { "true"         , LITERAL_TRUE       , LANGUAGE_OPENQASM },
+        { "false"        , LITERAL_FALSE      , LANGUAGE_OPENQASM },
+
+        { "->"           , QASM_ARROW         , LANGUAGE_OPENQASM },
+        { "@"            , QASM_ATSIGN        , LANGUAGE_OPENQASM },
+
+        { "qubit"        , QASM_QUBIT         , LANGUAGE_OPENQASM },
+        { "qreg"         , QASM_QREG          , LANGUAGE_OPENQASM },
+        { "int"          , QASM_INT           , LANGUAGE_OPENQASM },
+        { "uint"         , QASM_UINT          , LANGUAGE_OPENQASM },
+        { "float"        , QASM_FLOAT         , LANGUAGE_OPENQASM },
+        { "bit"          , QASM_BIT           , LANGUAGE_OPENQASM },
+        { "creg"         , QASM_CREG          , LANGUAGE_OPENQASM },
+        { "bool"         , QASM_BOOL          , LANGUAGE_OPENQASM },
+        { "angle"        , QASM_ANGLE         , LANGUAGE_OPENQASM },
+        { "complex"      , QASM_COMPLEX       , LANGUAGE_OPENQASM },
+        { "duration"     , QASM_DURATION      , LANGUAGE_OPENQASM },
+        { "array"        , QASM_ARRAY         , LANGUAGE_OPENQASM },
+        { "stretch"      , QASM_STRETCH       , LANGUAGE_OPENQASM },
+        { "waveform"     , QASM_WAVEFORM      , LANGUAGE_OPENQASM },
+        { "port"         , QASM_PORT          , LANGUAGE_OPENQASM },
+        { "frame"        , QASM_FRAME         , LANGUAGE_OPENQASM },
+        { "let"          , QASM_LET           , LANGUAGE_OPENQASM },
+        
+        { "const"        , QASM_CONST         , LANGUAGE_OPENQASM },
+        { "input"        , QASM_INPUT         , LANGUAGE_OPENQASM },
+        { "mutable"      , QASM_MUTABLE       , LANGUAGE_OPENQASM },
+        { "output"       , QASM_OUTPUT        , LANGUAGE_OPENQASM },
+        { "readonly"     , QASM_READONLY      , LANGUAGE_OPENQASM },
    };
 
     // the literals of the language, built for the first lexer of the language in a thread and shared after, so

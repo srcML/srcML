@@ -55,6 +55,9 @@ namespace LanguageName {
 
     /** String constant for CMake language */
     const char* const LANGUAGE_CMAKE = "CMake";
+
+    /** String constant for OpenQASM language */
+    const char* const LANGUAGE_OPENQASM = "OpenQASM";
 }
 
 /**
@@ -102,6 +105,9 @@ public:
         /** CMake language */
         LANGUAGE_CMAKE = 128,
 
+        /** OpenQASM language */
+        LANGUAGE_OPENQASM = 256,
+
         /** C++ family i.e. C++/C#  */
         LANGUAGE_CXX_FAMILY = LANGUAGE_CXX | LANGUAGE_CSHARP,
 
@@ -112,7 +118,7 @@ public:
         LANGUAGE_JAVA_FAMILY = LANGUAGE_JAVA,
 
         /** Keyword-based language family i.e. Python/JavaScript/CMake */
-        LANGUAGE_KEYWORD_FAMILY = LANGUAGE_PYTHON | LANGUAGE_JAVASCRIPT | LANGUAGE_CMAKE,
+        LANGUAGE_KEYWORD_FAMILY = LANGUAGE_PYTHON | LANGUAGE_JAVASCRIPT | LANGUAGE_CMAKE | LANGUAGE_OPENQASM,
 
         /** Object-Oriented languages i.e. C++/C#/Java/Python/JavaScript */
         LANGUAGE_OO = LANGUAGE_CXX_FAMILY | LANGUAGE_JAVA_FAMILY | LANGUAGE_PYTHON | LANGUAGE_JAVASCRIPT,

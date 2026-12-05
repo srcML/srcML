@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0" language="OpenQASM" url="keyword_as_name" filename="keyword_as_name_qasm">
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>int</name></type> <name>do</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>int</name></type> <name>enum</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>int</name></type> <name>goto</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>int</name></type> <name>static</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>int</name></type> <name>volatile</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><name>a</name> <operator>=</operator> <name>do</name> <operator>+</operator> <name>enum</name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><name>static</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><name>frame</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><name>port</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><name>waveform</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>frame</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>int</name></type> <name>opaque</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>opaque</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<extern>extern <function_decl><name>f</name><parameter_list>(<parameter><decl><type><name>frame</name></type> <name>output</name></decl></parameter>, <parameter><decl><type><name>waveform</name></type> <name>input</name></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type></function_decl>;</extern>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<gate>gate <name>g</name> <parameter_list type="quantum"><parameter><name>input</name></parameter>, <parameter><name>output</name></parameter></parameter_list> <block>{<block_content> <expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name>input</name></expr></argument>, <argument><expr><name>output</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></gate>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<function>def <name>f</name><parameter_list>(<parameter><decl><type><name>int</name></type> <name>output</name></decl></parameter>)</parameter_list> <block>{<block_content> <expr_stmt><expr><name>output</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<version>OPENQASM <literal type="number">2.0</literal>;</version>
+<decl_stmt><decl><type><name>qreg</name></type> <name><name>in</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></decl>;</decl_stmt>
+<expr_stmt><expr><call><name>h</name> <argument_list type="quantum"><argument><expr><name><name>in</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<version>OPENQASM <literal type="number">2.0</literal>;</version>
+<gate_decl>opaque <name>delay</name><parameter_list>(<parameter><name>t</name></parameter>)</parameter_list> <parameter_list type="quantum"><parameter><name>q</name></parameter></parameter_list>;</gate_decl>
+<expr_stmt><expr><call><name>delay</name><argument_list>(<argument><expr><literal type="number">100</literal></expr></argument>)</argument_list> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+</unit>
