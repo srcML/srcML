@@ -789,6 +789,24 @@ private:
         }
         resetText();
 
+        // a single space, the most common whitespace, is one token shared by all of them, except with positions
+        if (n == 1 && !hasTab && !isoption(options, SRCML_PARSER_OPTION_POSITION)) {
+            input.consume(1);
+            inputState->column = column;
+
+            // the token after a single space keeps the space as a flag, without the space token going through the buffer
+            const int after = input.data()[0];
+            if (after > ' ' && after < 0x7F && getLanguage() == LANGUAGE_C) {
+                antlr::RefToken next = nextToken();
+                next->leadingSpace = true;
+                return next;
+            }
+
+            if (!spaceToken)
+                spaceToken = &sharedSpace(tokenPool);
+            return *spaceToken;
+        }
+
         // the text goes directly into the token
         antlr::RefToken token = makeToken(WS);
         setTokenText(token, input.data(), n);
