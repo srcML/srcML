@@ -29,6 +29,39 @@
 #include <srcMLOutputElements.hpp>
 
 namespace {
+    // the elements a token of an argument of a few tokens opens before its text and closes after it, by its category
+    struct ArgumentPiece {
+        int opens;
+        int open[4];
+        int closes;
+        int close[4];
+    };
+    constexpr int SARG = srcMLParserTokenTypes::SARGUMENT;
+    constexpr int SEXPR = srcMLParserTokenTypes::SEXPRESSION;
+    constexpr int SNM = srcMLParserTokenTypes::SNAME;
+    constexpr ArgumentPiece argumentPieces[] = {
+        { 3, { SARG, SEXPR, srcMLParserTokenTypes::SSTRING }, 0, {} },                      // ARGSTRINGOPEN
+        { 0, {}, 3, { srcMLParserTokenTypes::SSTRING, SEXPR, SARG } },                      // ARGSTRINGCLOSE
+        { 3, { SARG, SEXPR, srcMLParserTokenTypes::SOPERATOR }, 1, { srcMLParserTokenTypes::SOPERATOR } }, // ARGOPERATOROPEN
+        { 1, { SNM }, 3, { SNM, SEXPR, SARG } },                                            // ARGNAMECLOSE
+        { 1, { srcMLParserTokenTypes::SLITERAL }, 3, { srcMLParserTokenTypes::SLITERAL, SEXPR, SARG } }, // ARGNUMBERCLOSE
+        { 4, { SARG, SEXPR, SNM, SNM }, 1, { SNM } },                                       // ARGMEMBEROPEN
+        { 2, { SNM, SNM }, 1, { SNM } },                                                    // MEMBERNAMEOPEN
+        { 1, { SNM }, 4, { SNM, SNM, SEXPR, SARG } },                                       // MEMBERNAMECLOSE
+        { 2, { srcMLParserTokenTypes::SCPP_MACRO_DEFN, SNM }, 2, { SNM, srcMLParserTokenTypes::SCPP_MACRO_DEFN } }, // MACRONAME
+    };
+
+    // the element of a token that is its own element, by its category
+    int wrappedElement(int category) {
+        switch (category) {
+        case WRAPPEDNAME:     return srcMLParserTokenTypes::SNAME;
+        case WRAPPEDOPERATOR: return srcMLParserTokenTypes::SOPERATOR;
+        case WRAPPEDLITERAL:  return srcMLParserTokenTypes::SLITERAL;
+        case WRAPPEDMODIFIER: return srcMLParserTokenTypes::SMODIFIER;
+        case WRAPPEDDIRECTIVE: return srcMLParserTokenTypes::SCPP_DIRECTIVE;
+        default:              return srcMLParserTokenTypes::SFUNCTION_SPECIFIER;
+        }
+    }
 
     // the characters of text that are newlines, or are escaped
     constexpr auto special_text_chars = [] {
@@ -950,6 +983,21 @@ ANTLR_ALWAYS_INLINE void srcMLOutput::outputToken(const antlr::RefToken& token) 
     if (tags[type].kind == TagText::UNKNOWN)
         classifyType(type);
 
+    if (isWrapped(token->category)) {
+        outputWrapped(token);
+        return;
+    }
+
+    if (isArgument(token->category)) {
+        outputArgument(token);
+        return;
+    }
+
+    if (isArgumentPiece(token->category)) {
+        outputArgumentPiece(token);
+        return;
+    }
+
     TagText& tag = tags[type];
     const TagText::Kind kind = tag.kind;
 
@@ -1131,6 +1179,124 @@ ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken*
             token->releaseInline();
             continue;
 
+        } else if (isWrapped(current.category)) {
+
+            // a token that is its own element, with the start tag closed by the start of the text, where text with a
+            // character that is escaped is left to the general output
+            const TagText& name = table[wrappedElement(current.category)];
+            const std::string_view text = current.getText();
+            const std::string_view start = open ? name.closedStart : name.start;
+            if (name.kind != TagText::FAST || text.empty() || (!open && pending)
+                || start.size() + 1 + text.size() + name.end.size() > static_cast<size_t>(end - out))
+                break;
+            if (current.category != WRAPPEDNAME) {
+                bool escaped = false;
+                for (const char c : text)
+                    escaped |= special_text_chars[static_cast<unsigned char>(c)];
+                if (escaped)
+                    break;
+            }
+            out = copyTag(out, start.data(), start.size());
+            *out++ = '>';
+            out = copyRaw(out, text.data(), text.size());
+            out = copyTag(out, name.end.data(), name.end.size());
+            open = false;
+            partialLine = true;
+            lastCR = false;
+
+        } else if (isArgument(current.category)) {
+
+            // an argument or expression of one token, with the start tags of its elements, each closing the one before
+            // it, where an expression has no argument element
+            const bool hasArgument = current.category <= ARGUMENTNUMBER;
+            const bool isName = current.category == ARGUMENTNAME || current.category == EXPRESSIONNAME;
+            const TagText& argument = table[srcMLParserTokenTypes::SARGUMENT];
+            const TagText& expression = table[srcMLParserTokenTypes::SEXPRESSION];
+            const TagText& inner = table[isName ? srcMLParserTokenTypes::SNAME : srcMLParserTokenTypes::SLITERAL];
+            const TagText& outer = hasArgument ? argument : expression;
+            const std::string_view text = current.getText();
+            const std::string_view start = open ? outer.closedStart : outer.start;
+            if (argument.kind != TagText::FAST || expression.kind != TagText::FAST || inner.kind != TagText::FAST
+                || text.empty() || (!open && pending)
+                || start.size() + expression.closedStart.size() + inner.closedStart.size() + 1 + text.size()
+                   + inner.end.size() + expression.end.size() + argument.end.size() > static_cast<size_t>(end - out))
+                break;
+            out = copyTag(out, start.data(), start.size());
+            if (hasArgument)
+                out = copyTag(out, expression.closedStart.data(), expression.closedStart.size());
+            out = copyTag(out, inner.closedStart.data(), inner.closedStart.size());
+            *out++ = '>';
+            out = copyRaw(out, text.data(), text.size());
+            out = copyTag(out, inner.end.data(), inner.end.size());
+            out = copyTag(out, expression.end.data(), expression.end.size());
+            if (hasArgument)
+                out = copyTag(out, argument.end.data(), argument.end.size());
+            open = false;
+            partialLine = true;
+            lastCR = false;
+
+        } else if (isArgumentPiece(current.category)) {
+
+            // a token of an argument of a few tokens, with the start tags it opens, each closing the one before it,
+            // its text escaped, and the end tags it closes, where text with a newline is left to the general output
+            const ArgumentPiece& piece = argumentPieces[current.category - ARGSTRINGOPEN];
+            const std::string_view text = current.getText();
+            size_t needed = 1 + 5 * text.size();
+            bool fast = !text.empty() && !(pending && !open);
+            for (int k = 0; k < piece.opens; ++k) {
+                fast = fast && table[piece.open[k]].kind == TagText::FAST;
+                needed += table[piece.open[k]].closedStart.size();
+            }
+            for (int k = 0; k < piece.closes; ++k) {
+                fast = fast && table[piece.close[k]].kind == TagText::FAST;
+                needed += table[piece.close[k]].end.size();
+            }
+            if (!fast || needed > static_cast<size_t>(end - out))
+                break;
+            // most text has no character that is escaped, and is copied as a whole
+            const bool special = nextSpecial(text.data(), 0, text.size()) != text.size();
+            if (special) {
+                bool newline = false;
+                for (const char c : text)
+                    newline |= c == '\n' || c == '\r';
+                if (newline)
+                    break;
+            }
+            for (int k = 0; k < piece.opens; ++k) {
+                const TagText& tag = table[piece.open[k]];
+                const std::string_view start = open ? tag.closedStart : tag.start;
+                out = copyTag(out, start.data(), start.size());
+                open = true;
+            }
+            if (open) {
+                *out++ = '>';
+                open = false;
+            }
+            if (!special) {
+                out = copyRaw(out, text.data(), text.size());
+            } else {
+                for (const char c : text) {
+                    if (c == '<') {
+                        memcpy(out, "&lt;", 4);
+                        out += 4;
+                    } else if (c == '>') {
+                        memcpy(out, "&gt;", 4);
+                        out += 4;
+                    } else if (c == '&') {
+                        memcpy(out, "&amp;", 5);
+                        out += 5;
+                    } else {
+                        *out++ = c;
+                    }
+                }
+            }
+            for (int k = 0; k < piece.closes; ++k) {
+                const TagText& tag = table[piece.close[k]];
+                out = copyTag(out, tag.end.data(), tag.end.size());
+            }
+            partialLine = true;
+            lastCR = false;
+
         } else if (tag.kind == TagText::PLAIN || tag.kind == TagText::NEWLINE) {
 
             const std::string_view text = current.getText();
@@ -1172,6 +1338,87 @@ ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken*
     openCount = count;
 
     return token;
+}
+
+void srcMLOutput::outputWrapped(const antlr::RefToken& token) {
+
+    const int type = wrappedElement(token->category);
+    if (tags[type].kind == TagText::UNKNOWN)
+        classifyType(type);
+    const TagText& element = tags[type];
+
+    if (startTagOpen) {
+        outputRaw(element.closedStart);
+    } else {
+        closeStartTag();
+        outputRaw(element.start);
+    }
+    startTagOpen = true;
+    if (token->category == WRAPPEDNAME) {
+        outputPlainText(token);
+    } else {
+        processOperator(token->getText());
+    }
+    outputRaw(element.end);
+}
+
+void srcMLOutput::outputArgument(const antlr::RefToken& token) {
+
+    const bool isName = token->category == ARGUMENTNAME || token->category == EXPRESSIONNAME;
+    const int types[] = { srcMLParserTokenTypes::SARGUMENT, srcMLParserTokenTypes::SEXPRESSION,
+                          isName ? srcMLParserTokenTypes::SNAME : srcMLParserTokenTypes::SLITERAL };
+    const int first = token->category <= ARGUMENTNUMBER ? 0 : 1;
+    for (int i = first; i < 3; ++i) {
+        const int type = types[i];
+        if (tags[type].kind == TagText::UNKNOWN)
+            classifyType(type);
+        if (startTagOpen) {
+            outputRaw(tags[type].closedStart);
+        } else {
+            closeStartTag();
+            outputRaw(tags[type].start);
+        }
+        startTagOpen = true;
+    }
+    outputPlainText(token);
+    for (int i = 2; i >= first; --i)
+        outputRaw(tags[types[i]].end);
+}
+
+void srcMLOutput::outputArgumentPiece(const antlr::RefToken& token) {
+
+    const ArgumentPiece& piece = argumentPieces[token->category - ARGSTRINGOPEN];
+    for (int k = 0; k < piece.opens; ++k) {
+        const int type = piece.open[k];
+        if (tags[type].kind == TagText::UNKNOWN)
+            classifyType(type);
+        if (startTagOpen) {
+            outputRaw(tags[type].closedStart);
+        } else {
+            closeStartTag();
+            outputRaw(tags[type].start);
+        }
+        startTagOpen = true;
+    }
+
+    const int textType = token->getType();
+    if (textType >= 0 && textType < (int) tags.size() && tags[textType].kind == TagText::UNKNOWN)
+        classifyType(textType);
+    const TagText::Kind kind = textType >= 0 && textType < (int) tags.size() ? tags[textType].kind : TagText::TEXT;
+    if (kind == TagText::ESCAPED)
+        processOperator(token->getText());
+    else if (kind == TagText::PLAIN)
+        outputPlainText(token);
+    else
+        processText(token);
+
+    for (int k = 0; k < piece.closes; ++k) {
+        const int type = piece.close[k];
+        if (tags[type].kind == TagText::UNKNOWN)
+            classifyType(type);
+        closeStartTag();
+        outputRaw(tags[type].end);
+    }
 }
 
 void srcMLOutput::buildTagText(int type, std::string_view prefix, std::string_view name, const Element* attributes) {
