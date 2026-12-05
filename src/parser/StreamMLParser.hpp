@@ -35,6 +35,7 @@
 class StreamMLParser : public srcMLParser, public TokenStream {
 
     friend class TokenParser;
+    friend class srcMLParser;
 
     // Follow example of ANTLR generated parsers
 public:
@@ -373,7 +374,7 @@ private:
      *
      * Consume the current token.
      */
-    void consume() {
+    void streamConsume() {
 
         const int la = srcMLParser::LA(1);
 
@@ -388,7 +389,7 @@ private:
         }
 
         // rest of consume process
-        srcMLParser::consume();
+        srcMLParser::parserConsume(la);
 
         // consume any skipped tokens
         while (consumeSkippedToken())
@@ -402,12 +403,19 @@ private:
      *
      * @returns if consumed any skip tokens.
      */
-    bool consumeSkippedToken() {
+    ANTLR_ALWAYS_INLINE bool consumeSkippedToken() {
 
         // most tokens need none of the handling, which is out of the way of this check
         const int la = srcMLParser::LA(1);
         if (la >= 0 && la < MAX_TOKEN_TYPES && !handledTokens[la])
             return false;
+
+        // most of the handled tokens are whitespace and newlines, which are only skipped, as in consumeHandledToken()
+        if (la == srcMLParser::WS || (la == srcMLParser::EOL && !inskip)) {
+            pushSkipToken();
+            srcMLParser::parserConsume(la);
+            return true;
+        }
 
         return consumeHandledToken();
     }
@@ -432,7 +440,7 @@ private:
                 snprintf(outar, 22, "0x%02x", n);
                 controlElement->setText(outar);
                 pushSkipToken(std::move(controlElement));
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 break;
             }
@@ -440,7 +448,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SCOMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SCOMMENT);
 
@@ -450,7 +458,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SLINE_DOXYGEN_COMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SLINE_DOXYGEN_COMMENT);
 
@@ -462,12 +470,12 @@ private:
 
                 if (srcMLParser::LT(1)->getText().back() != '\n') {
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                     pushESkipToken(srcMLParser::SLINE_DOXYGEN_COMMENT);
                 } else {
                     pushESkipToken(srcMLParser::SLINE_DOXYGEN_COMMENT);
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                 }
 
                 break;
@@ -476,7 +484,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SDOXYGEN_COMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SDOXYGEN_COMMENT);
 
@@ -486,7 +494,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SCOMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
                 pushESkipToken(srcMLParser::SCOMMENT);
 
                 break;
@@ -496,7 +504,7 @@ private:
                 open_comments.pop();
 
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
                 pushESkipToken(srcMLParser::SCOMMENT);
 
                 break;
@@ -506,7 +514,7 @@ private:
                 open_comments.pop();
 
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
                 pushESkipToken(srcMLParser::SDOXYGEN_COMMENT);
 
                 break;
@@ -516,7 +524,7 @@ private:
                 open_comments.pop();
 
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
                 pushESkipToken(srcMLParser::SJAVADOC_COMMENT);
 
                 break;
@@ -525,7 +533,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SJAVADOC_COMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SJAVADOC_COMMENT);
 
@@ -535,7 +543,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SLINECOMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SLINECOMMENT);
 
@@ -547,12 +555,12 @@ private:
 
                 if (srcMLParser::LT(1)->getText().back() != '\n') {
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                     pushESkipToken(srcMLParser::SLINECOMMENT);
                 } else {
                     pushESkipToken(srcMLParser::SLINECOMMENT);
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                 }
 
                 break;
@@ -561,7 +569,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SHASHBANG_COMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SHASHBANG_COMMENT);
 
@@ -573,12 +581,12 @@ private:
 
                 if (srcMLParser::LT(1)->getText().back() != '\n') {
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                     pushESkipToken(srcMLParser::SHASHBANG_COMMENT);
                 } else {
                     pushESkipToken(srcMLParser::SHASHBANG_COMMENT);
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                 }
 
 
@@ -588,7 +596,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SHASHTAG_COMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SHASHTAG_COMMENT);
 
@@ -600,12 +608,12 @@ private:
 
                 if (srcMLParser::LT(1)->getText().back() != '\n') {
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                     pushESkipToken(srcMLParser::SHASHTAG_COMMENT);
                 } else {
                     pushESkipToken(srcMLParser::SHASHTAG_COMMENT);
                     pushSkipToken();
-                    srcMLParser::consume();
+                    srcMLParser::parserConsume();
                 }
 
                 // null out any inserted terminate after a comment
@@ -620,7 +628,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SHTML_COMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SHTML_COMMENT);
 
@@ -631,7 +639,7 @@ private:
                 open_comments.pop();
 
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
                 pushESkipToken(srcMLParser::SHTML_COMMENT);
 
                 break;
@@ -640,7 +648,7 @@ private:
 
                 pushSSkipToken(srcMLParser::SCOMMENT);
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 open_comments.push(srcMLParser::SCOMMENT);
 
@@ -651,7 +659,7 @@ private:
                 open_comments.pop();
 
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
                 pushESkipToken(srcMLParser::SCOMMENT);
 
                 break;
@@ -659,7 +667,7 @@ private:
             default:
                 // skipped tokens are put on a special buffer
                 pushSkipToken();
-                srcMLParser::consume();
+                srcMLParser::parserConsume();
 
                 break;
             }
@@ -1306,5 +1314,6 @@ inline void TokenParser::resumeStream() { static_cast<StreamMLParser*>(this)->re
 inline bool TokenParser::isPaused() { return static_cast<StreamMLParser*>(this)->isPaused(); }
 inline bool TokenParser::inSkippedTokens() const { return static_cast<const StreamMLParser*>(this)->inSkippedTokens(); }
 inline void TokenParser::nopStreamStart() { static_cast<StreamMLParser*>(this)->nopStreamStart(); }
+inline void srcMLParser::consume() { static_cast<StreamMLParser*>(this)->streamConsume(); }
 
 #endif

@@ -4196,18 +4196,25 @@ public:
 
     void endAllModes();
 
-    virtual void consume() {
+    ANTLR_ALWAYS_INLINE void parserConsume() {
+        parserConsume(LA(1));
+    }
+
+    ANTLR_ALWAYS_INLINE void parserConsume(int la) {
         // do not update last_consumed if the token is in the skip_tokens_set
-        if (!skip_tokens_set.member((unsigned int) LA(1))) {
+        if (!skip_tokens_set.member((unsigned int) la)) {
             // use a separate variable when in guessing mode for Python/JavaScript
-            if ((inLanguage(LANGUAGE_PYTHON) || inLanguage(LANGUAGE_JAVASCRIPT)) && guessing!=0)
-                last_consumed_guessing_mode = LA(1);
+            if (guessing != 0 && (inLanguage(LANGUAGE_PYTHON) || inLanguage(LANGUAGE_JAVASCRIPT)))
+                last_consumed_guessing_mode = la;
             else
-                last_consumed = LA(1);
+                last_consumed = la;
         }
 
         LLkParser::consume();
     }
+
+    // StreamMLParser is the only parser, so the call is not virtual, and is defined in StreamMLParser.hpp
+    void consume() final;
 
     struct Rule {
         // Token for start element
