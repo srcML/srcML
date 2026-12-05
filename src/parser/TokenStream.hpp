@@ -60,6 +60,8 @@ public:
 
     size_t size() const { return count; }
     bool empty() const { return count == 0; }
+    bool full() const { return count == capacity; }
+    bool hasRoom(size_t n) const { return capacity - count >= n; }
 
     ANTLR_ALWAYS_INLINE void emplace_back_fitting(const antlr::RefToken& token) {
         ::new (storage + count) antlr::RefToken(token);
