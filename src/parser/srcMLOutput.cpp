@@ -84,6 +84,9 @@ srcMLOutput::srcMLOutput(TokenStream* ints,
 
     // output buffered for writing in blocks
     outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
+    outbase = outbuf.get();
+    outptr = outbase;
+    outend = outbase + OUTPUT_BLOCK_SIZE;
 }
 
 /**
@@ -283,11 +286,37 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
  */
 void srcMLOutput::flushOutput() {
 
-    if (outsize == 0)
+    if (outptr == outbase)
         return;
 
-    xmlOutputBufferWrite(output_buffer, (int) outsize, outbuf.get());
-    outsize = 0;
+    writeOutput(outbase, static_cast<size_t>(outptr - outbase));
+    outbase = outbuf.get();
+    outptr = outbase;
+    outend = outbase + OUTPUT_BLOCK_SIZE;
+}
+
+void srcMLOutput::writeOutput(const char* s, size_t size) {
+
+    xmlOutputBufferWrite(output_buffer, (int) size, s);
+}
+
+bool srcMLOutput::outputRawFull(const char* s, size_t size) {
+
+    flushOutput();
+
+    if (size > OUTPUT_BLOCK_SIZE) {
+        writeOutput(s, size);
+        return true;
+    }
+
+    return false;
+}
+
+void srcMLOutput::closeWriterStartTag() {
+
+    flushOutput();
+    xmlTextWriterWriteRawLen(xout, BAD_CAST "", 0);
+    writerPending = false;
 }
 
 /**
@@ -295,15 +324,13 @@ void srcMLOutput::flushOutput() {
  *
  * Close any start tag not yet closed with '>', including one from the text writer.
  */
-inline void srcMLOutput::closeStartTag() {
+ANTLR_ALWAYS_INLINE void srcMLOutput::closeStartTag() {
 
     if (startTagOpen) {
         outputRaw(">", 1);
         startTagOpen = false;
     } else if (writerPending) {
-        flushOutput();
-        xmlTextWriterWriteRawLen(xout, BAD_CAST "", 0);
-        writerPending = false;
+        closeWriterStartTag();
     }
 }
 

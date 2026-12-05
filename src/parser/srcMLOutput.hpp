@@ -149,29 +149,53 @@ private:
     // close any start tag not yet closed with '>'
     void closeStartTag();
 
-    // output raw characters, buffered
-    void outputRaw(const char* s, size_t size) {
-        if (size > OUTPUT_BLOCK_SIZE - outsize) {
-            flushOutput();
+    // close a start tag of the text writer, e.g., the unit
+    ANTLR_NOINLINE void closeWriterStartTag();
 
-            // larger than the buffer, so output directly
-            if (size > OUTPUT_BLOCK_SIZE) {
-                xmlOutputBufferWrite(output_buffer, (int) size, s);
-                return;
-            }
+    // output raw characters that do not fit in the buffer, and whether they were output directly
+    bool outputRawFull(const char* s, size_t size);
+
+    // copy characters to the output buffer, which has room for them, and the position after them
+    ANTLR_ALWAYS_INLINE static char* copyRaw(char* out, const char* s, size_t size) {
+
+        if (size >= 8 && size <= 16) {
+            memcpy(out, s, 8);
+            memcpy(out + size - 8, s + size - 8, 8);
+        } else if (size >= 4 && size < 8) {
+            memcpy(out, s, 4);
+            memcpy(out + size - 4, s + size - 4, 4);
+        } else if (size >= 2 && size < 4) {
+            memcpy(out, s, 2);
+            memcpy(out + size - 2, s + size - 2, 2);
+        } else if (size == 1) {
+            *out = *s;
+        } else if (size > 32) {
+            memcpy(out, s, size);
+        } else if (size > 16) {
+            memcpy(out, s, 16);
+            memcpy(out + size - 16, s + size - 16, 16);
         }
-        memcpy(outbuf.get() + outsize, s, size);
-        outsize += size;
+
+        return out + size;
+    }
+
+    // output raw characters, buffered, inline since most pieces are a few characters
+    ANTLR_ALWAYS_INLINE void outputRaw(const char* s, size_t size) {
+        if (size > static_cast<size_t>(outend - outptr) && outputRawFull(s, size))
+            return;
+
+        outptr = copyRaw(outptr, s, size);
     }
 
     // output a raw c-string, buffered
-    void outputRaw(const char* s) { outputRaw(s, strlen(s)); }
+    ANTLR_ALWAYS_INLINE void outputRaw(const char* s) { outputRaw(s, strlen(s)); }
 
     // output a raw string, buffered
-    void outputRaw(std::string_view s) { outputRaw(s.data(), s.size()); }
+    ANTLR_ALWAYS_INLINE void outputRaw(std::string_view s) { outputRaw(s.data(), s.size()); }
 
     // write the buffered output to the output buffer
     void flushOutput();
+    void writeOutput(const char* s, size_t size);
 
     // output an attribute directly to the output buffer
     void outputAttribute(const char* name, const char* value);
@@ -249,11 +273,13 @@ private:
     // start tag of the innermost open element is not yet closed with '>'
     bool startTagOpen = false;
 
+    // where the output not yet written is, where it ends, and the end of its room
+    char* outbase = nullptr;
+    char* outptr = nullptr;
+    char* outend = nullptr;
+
     // output not yet written to the output buffer
     std::unique_ptr<char[]> outbuf;
-
-    // size of the output not yet written
-    size_t outsize = 0;
 
     // size of the blocks of output written to the output buffer
     static constexpr size_t OUTPUT_BLOCK_SIZE = 64 * 1024;
