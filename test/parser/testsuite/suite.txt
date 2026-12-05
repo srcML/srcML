@@ -355,7 +355,7 @@ LANGUAGE_JAVASCRIPT type_ts
 LANGUAGE_JAVASCRIPT typedef_ts
 
 # OpenQASM
-LANGUAGE_OPENQASM attribute_qasm
+LANGUAGE_OPENQASM annotation_qasm
 LANGUAGE_OPENQASM barrier_qasm
 LANGUAGE_OPENQASM block_qasm
 LANGUAGE_OPENQASM box_qasm
@@ -375,15 +375,23 @@ LANGUAGE_OPENQASM function_qasm
 LANGUAGE_OPENQASM gate_qasm
 LANGUAGE_OPENQASM if_qasm
 LANGUAGE_OPENQASM include_qasm
+LANGUAGE_OPENQASM keyword_as_name_qasm
 LANGUAGE_OPENQASM literal_qasm
 LANGUAGE_OPENQASM measure_qasm
 LANGUAGE_OPENQASM nop_qasm
 LANGUAGE_OPENQASM operator_qasm
 LANGUAGE_OPENQASM pragma_qasm
+LANGUAGE_OPENQASM program_qasm
 LANGUAGE_OPENQASM reset_qasm
+LANGUAGE_OPENQASM return_qasm
 LANGUAGE_OPENQASM switch_qasm
 LANGUAGE_OPENQASM version_qasm
 LANGUAGE_OPENQASM while_qasm
+
+# OpenPulse
+LANGUAGE_OPENQASM argument_openpulse
+LANGUAGE_OPENQASM extern_openpulse
+LANGUAGE_OPENQASM waveform_openpulse
 
 # class -> struct
 LANGUAGE_TRANSFORM struct.cpp.xml class.cpp.xml struct class2struct.xsl

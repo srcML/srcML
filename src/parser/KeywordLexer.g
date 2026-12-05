@@ -52,8 +52,11 @@ header "post_include_cpp" {
 
 void KeywordLexer::changetotextlexer(int typeend, std::string delim) {
 
+    // a string in OpenQASM cannot contain a newline, so an unmatched quote in a pragma or an annotation ends with the line
+    bool endsatline = onpreprocline || inLanguage(LANGUAGE_OPENQASM);
+
     selector->push("text"); 
-    ((CommentTextLexer* ) (selector->getStream("text")))->init(typeend, onpreprocline, atstring, delim, isline, line_number, options);
+    ((CommentTextLexer* ) (selector->getStream("text")))->init(typeend, endsatline, atstring, delim, isline, line_number, options);
 }
 
 int KeywordLexer::testLiteralsTable(int ttype) const {
@@ -686,7 +689,7 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
 
         { "while"        , WHILE         , LANGUAGE_ALL },
         { "for"          , FOR           , LANGUAGE_ALL },
-        { "do"           , DO            , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "do"           , DO            , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
 
         { "break"        , BREAK         , LANGUAGE_ALL },
         { "continue"     , CONTINUE      , LANGUAGE_ALL },
@@ -697,9 +700,9 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
 
         { "return"       , RETURN        , LANGUAGE_ALL },
 
-        { "enum"         , ENUM          , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "enum"         , ENUM          , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
 
-        { "static"       , STATIC        , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "static"       , STATIC        , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
         { "const"        , CONST         , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
  
         // operators and special characters
@@ -784,12 +787,12 @@ KeywordLexer(UTF8CharBuffer* pinput, int language, OPTION_TYPE & options,
         { "__asm__"      , ASM            , LANGUAGE_C_FAMILY },
         { "__asm"        , VISUAL_CXX_ASM , LANGUAGE_C_FAMILY },
 
-        { "goto"         , GOTO           , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_JAVASCRIPT },
+        { "goto"         , GOTO           , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_JAVASCRIPT & ~LANGUAGE_OPENQASM },
         { "sizeof"       , SIZEOF         , LANGUAGE_C_FAMILY },
 
         { "register"     , REGISTER       , LANGUAGE_C | LANGUAGE_CXX },
         { "mutable"      , MUTABLE        , LANGUAGE_CXX },
-        { "volatile"     , VOLATILE       , LANGUAGE_ALL & ~LANGUAGE_PYTHON },
+        { "volatile"     , VOLATILE       , LANGUAGE_ALL & ~LANGUAGE_PYTHON & ~LANGUAGE_OPENQASM },
         { "__volatile__" , VOLATILE       , LANGUAGE_C_FAMILY },
         { "auto"         , AUTO           , LANGUAGE_CXX | LANGUAGE_C },
         { "__attribute__", C_ATTRIBUTE    , LANGUAGE_CXX | LANGUAGE_C },

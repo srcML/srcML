@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0" language="OpenQASM" url="extern" filename="extern_openpulse">
+
+<unit xmlns:openpulse="http://www.srcML.org/srcML/OpenPulse" revision="1.0.0" language="OpenQASM">
+<openpulse:extern>extern <decl><type><name>port</name></type> <name>d0</name></decl>;</openpulse:extern>
+</unit>
+
+<unit xmlns:openpulse="http://www.srcML.org/srcML/OpenPulse" revision="1.0.0" language="OpenQASM">
+<openpulse:extern>extern <decl><type><name>frame</name></type> <name>f</name></decl>;</openpulse:extern>
+</unit>
+
+<unit xmlns:openpulse="http://www.srcML.org/srcML/OpenPulse" revision="1.0.0" language="OpenQASM">
+<openpulse:extern><annotation>@<name>foo</name></annotation>
+extern <decl><type><name>port</name></type> <name>a</name></decl>;</openpulse:extern>
+</unit>
+
+</unit>

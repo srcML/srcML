@@ -5,4 +5,8 @@
 <defcalgrammar>defcalgrammar <literal type="string">"openpulse"</literal>;</defcalgrammar>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<defcalgrammar>defcalgrammar <literal type="string">'openpulse'</literal>;</defcalgrammar>
+</unit>
+
 </unit>

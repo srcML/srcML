@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0" language="OpenQASM" url="annotation" filename="annotation_qasm">
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><annotation>@<name>bind</name> <name>IOPORT</name><name>[</name><literal type="number">3</literal><name>:</name><literal type="number">2</literal><name>]</name></annotation>
+<type><specifier>input</specifier> <name><name>bit</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></type> <name>control_flags</name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<gate><annotation>@<name><name>openqasm</name><operator>.</operator><name>reversible</name></name></annotation>
+gate <name>multiply</name> <parameter_list type="quantum"><parameter><name>a</name></parameter>, <parameter><name>b</name></parameter>, <parameter><name>x</name></parameter></parameter_list> <block>{<block_content>
+   <expr_stmt><expr><name>x</name> <operator>=</operator> <name>a</name> <operator>*</operator> <name>b</name></expr>;</expr_stmt>
+</block_content>}</block></gate>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<box><annotation>@<name><name>openqasm</name><operator>.</operator><name>noswap</name></name></annotation>
+box <block>{<block_content>
+   <expr_stmt><expr><call><name>rx</name><argument_list>(<argument><expr><name>pi</name></expr></argument>)</argument_list> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+   <expr_stmt><expr><call><name>cnot</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>q</name><index>[<expr><literal type="number">3</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</block_content>}</block></box>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<gate type="defcal"><annotation>@<name><name>openqasm</name><operator>.</operator><name>crosstalk</name></name></annotation>
+<annotation>@<name><name>openqasm</name><operator>.</operator><name>noise</name></name> <name>profile</name> <literal type="string">"gate_noise.qnf"</literal></annotation>
+defcal <name>noisy_gate</name> <parameter_list type="quantum"><parameter><literal type="qubit">$0</literal></parameter>, <parameter><literal type="qubit">$1</literal></parameter></parameter_list> <block>{<block_content> </block_content>}</block></gate>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<if_stmt><if><annotation>@<name>foo</name></annotation>
+if <condition>(<expr><name>a</name></expr>)</condition> <block>{<block_content> </block_content>}</block></if></if_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for><annotation>@<name>foo</name></annotation>
+for <control><init><decl><type><name>int</name></type> <name>i</name></decl></init> <range>in <expr><name>a</name></expr></range></control> <block>{<block_content> </block_content>}</block></for>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<while><annotation>@<name>foo</name></annotation>
+while <condition>(<expr><name>a</name></expr>)</condition> <block>{<block_content> </block_content>}</block></while>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<switch><annotation>@<name>foo</name></annotation>
+switch <condition>(<expr><name>a</name></expr>)</condition> <block>{<block_content> </block_content>}</block></switch>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<function><annotation>@<name>foo</name></annotation>
+def <name>f</name><parameter_list>()</parameter_list> <block>{<block_content> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<extern><annotation>@<name>foo</name></annotation>
+extern <function_decl><name>f</name><parameter_list>()</parameter_list></function_decl>;</extern>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<calibration><annotation>@<name>foo</name></annotation>
+cal <block>{<block_content> </block_content>}</block></calibration>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><annotation>@<name>foo</name></annotation>
+<specifier>let</specifier> <name>a</name> <init>= <expr><name>b</name></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><annotation>@<name>foo</name></annotation>
+<expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><annotation>@<name>foo</name></annotation>
+<expr><name>a</name> <operator>=</operator> <name>b</name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<measure><annotation>@<name>foo</name></annotation>
+measure <expr><name>q</name></expr> -&gt; <name>c</name>;</measure>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<reset><annotation>@<name>foo</name></annotation>
+reset <expr><name>q</name></expr>;</reset>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<barrier><annotation>@<name>foo</name></annotation>
+barrier <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list>;</barrier>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<delay><annotation>@<name>foo</name></annotation>
+delay<index>[<expr><name>a</name></expr>]</index> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list>;</delay>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<nop><annotation>@<name>foo</name></annotation>
+nop;</nop>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<return><annotation>@<name>foo</name></annotation>
+return <expr><name>a</name></expr>;</return>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<end><annotation>@<name>foo</name></annotation>
+end;</end>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<break><annotation>@<name>foo</name></annotation>
+break;</break>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<continue><annotation>@<name>foo</name></annotation>
+continue;</continue>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<include><annotation>@<name>foo</name></annotation>
+include <literal type="string">"a.inc"</literal>;</include>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<defcalgrammar><annotation>@<name>foo</name></annotation>
+defcalgrammar <literal type="string">"openpulse"</literal>;</defcalgrammar>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><annotation>@<name>foo</name> <name>don</name><literal type="string">'t panic</literal></annotation>
+<expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
+</unit>

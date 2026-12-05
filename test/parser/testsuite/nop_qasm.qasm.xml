@@ -21,4 +21,9 @@
 <nop>nop <argument_list type="quantum"><argument><expr><literal type="qubit">$0</literal></expr></argument>, <argument><expr><literal type="qubit">$1</literal></expr></argument></argument_list>;</nop>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<nop>nop <argument_list type="quantum"><argument><expr><name>q</name></expr></argument>,</argument_list>;</nop>
+<expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</unit>
+
 </unit>

@@ -18,7 +18,31 @@
 </unit>
 
 <unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
-<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><literal type="qubit">$3</literal></expr></argument></argument_list></call></expr>;</expr_stmt>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content><expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><literal type="qubit">$3</literal></expr></argument></argument_list></call></expr>;</expr_stmt></block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content><expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><literal type="qubit">$0</literal></expr></argument></argument_list></call></expr>;</expr_stmt> <expr_stmt><expr><call><name>y</name> <argument_list type="quantum"><argument><expr><literal type="qubit">$1</literal></expr></argument></argument_list></call></expr>;</expr_stmt></block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content> <decl_stmt><decl><type><name>int</name></type> <name>a</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt> <measure>measure <expr><name>q</name></expr>;</measure> <barrier>barrier <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list>;</barrier> </block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content> <if_stmt><if>if <condition>(<expr><name>a</name></expr>)</condition> <block>{<block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></if> <else>else <block>{<block_content> <expr_stmt><expr><call><name>y</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></else></if_stmt> </block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content> <for>for <control><init><decl><type><name>int</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">3</literal></expr>]</index></expr></range></control> <block>{<block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></for> </block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content> <box>box <block>{<block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></box> </block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><call><name>durationof</name><argument_list>(<argument><expr><block>{<block_content> <block>{<block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block> </block_content>}</block></expr></argument>)</argument_list></call></expr>;</expr_stmt>
 </unit>
 
 </unit>

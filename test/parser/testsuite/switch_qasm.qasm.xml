@@ -32,4 +32,16 @@
 </block_content>}</block></switch>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<switch>switch <condition>(<expr><name>i</name></expr>)</condition> <block>{<block_content> <case>case <expr><name>A</name></expr>, <expr><name>B</name><operator>+</operator><literal type="number">1</literal></expr> <block>{<block_content> </block_content>}</block></case> </block_content>}</block></switch>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<switch>switch <condition>(<expr><name>i</name></expr>)</condition> <block>{<block_content> <case>case <expr><literal type="number">3</literal></expr>, <block>{<block_content> </block_content>}</block></case> </block_content>}</block></switch>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<switch>switch <condition>(<expr><name>i</name></expr>)</condition> <block>{<block_content> <case>case <expr><literal type="number">1</literal></expr> <block>{<block_content> </block_content>}</block></case> <default>default <block>{<block_content> </block_content>}</block></default> </block_content>}</block></switch>
+</unit>
+
 </unit>

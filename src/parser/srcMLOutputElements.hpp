@@ -407,6 +407,7 @@ const std::unordered_map<int, Element> srcMLOutput::process = {
     { TOKEN::SDELAY_STATEMENT,              { "delay",             SRC,      0,           0,        0,                   0 }},
     { TOKEN::SEND_STATEMENT,                { "end",               SRC,      0,           0,        0,                   0 }},
     { TOKEN::SGATE_STATEMENT,               { "gate",              SRC,      0,           0,        0,                   0 }},
+    { TOKEN::SGATE_DECLARATION,             { "gate_decl",         SRC,      0,           0,        0,                   0 }},
     { TOKEN::SGATE_DEFCAL_STATEMENT,        { "gate",              SRC,  "type",   "defcal",        0,                   0 }},
     { TOKEN::SINCLUDE_STATEMENT,            { "include",           SRC,      0,           0,        0,                   0 }},
     { TOKEN::SMEASURE_STATEMENT,            { "measure",           SRC,      0,           0,        0,                   0 }},
@@ -416,4 +417,9 @@ const std::unordered_map<int, Element> srcMLOutput::process = {
     { TOKEN::SRESET_STATEMENT,              { "reset",             SRC,      0,           0,        0,                   0 }},
     { TOKEN::SQUBIT,                        { "literal",           SRC,  "type",    "qubit",        0,                   0 }},
     { TOKEN::SVERSION_STATEMENT,            { "version",           SRC,      0,           0,        0,                   0 }},
+
+    // OpenPulse
+    { TOKEN::SOPENPULSE_ARGUMENT,           { "argument",    OPENPULSE,      0,           0,        0,                   0 }},
+    { TOKEN::SOPENPULSE_EXTERN,             { "extern",      OPENPULSE,      0,           0,        0,                   0 }},
+    { TOKEN::SOPENPULSE_WAVEFORM,           { "waveform",    OPENPULSE,      0,           0,        0,                   0 }},
 };

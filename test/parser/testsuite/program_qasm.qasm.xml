@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0" language="OpenQASM" url="program" filename="program_qasm">
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<comment type="block">/*
+ * quantum ripple-carry adder
+ * Cuccaro et al, quant-ph/0410184
+ */</comment>
+<include>include <literal type="string">"stdgates.inc"</literal>;</include>
+
+<gate>gate <name>majority</name> <parameter_list type="quantum"><parameter><name>a</name></parameter>, <parameter><name>b</name></parameter>, <parameter><name>c</name></parameter></parameter_list> <block>{<block_content>
+    <expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name>c</name></expr></argument>, <argument><expr><name>b</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name>c</name></expr></argument>, <argument><expr><name>a</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><call><name>ccx</name> <argument_list type="quantum"><argument><expr><name>a</name></expr></argument>, <argument><expr><name>b</name></expr></argument>, <argument><expr><name>c</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</block_content>}</block></gate>
+
+<gate>gate <name>unmaj</name> <parameter_list type="quantum"><parameter><name>a</name></parameter>, <parameter><name>b</name></parameter>, <parameter><name>c</name></parameter></parameter_list> <block>{<block_content>
+    <expr_stmt><expr><call><name>ccx</name> <argument_list type="quantum"><argument><expr><name>a</name></expr></argument>, <argument><expr><name>b</name></expr></argument>, <argument><expr><name>c</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name>c</name></expr></argument>, <argument><expr><name>a</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name>a</name></expr></argument>, <argument><expr><name>b</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+</block_content>}</block></gate>
+
+<decl_stmt><decl><type><name><name>qubit</name><index>[<expr><literal type="number">1</literal></expr>]</index></name></type> <name>cin</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name><name>qubit</name><index>[<expr><literal type="number">4</literal></expr>]</index></name></type> <name>a</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name><name>qubit</name><index>[<expr><literal type="number">4</literal></expr>]</index></name></type> <name>b</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name><name>qubit</name><index>[<expr><literal type="number">1</literal></expr>]</index></name></type> <name>cout</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name><name>bit</name><index>[<expr><literal type="number">5</literal></expr>]</index></name></type> <name>ans</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name><name>uint</name><index>[<expr><literal type="number">4</literal></expr>]</index></name></type> <name>a_in</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>;</decl_stmt>  <comment type="line">// a = 0001</comment>
+<decl_stmt><decl><type><name><name>uint</name><index>[<expr><literal type="number">4</literal></expr>]</index></name></type> <name>b_in</name> <init>= <expr><literal type="number">15</literal></expr></init></decl>;</decl_stmt> <comment type="line">// b = 1111</comment>
+<comment type="line">// initialize qubits</comment>
+<reset>reset <expr><name>cin</name></expr>;</reset>
+<reset>reset <expr><name>a</name></expr>;</reset>
+<reset>reset <expr><name>b</name></expr>;</reset>
+<reset>reset <expr><name>cout</name></expr>;</reset>
+
+<comment type="line">// set input states</comment>
+<for>for <control><init><decl><type><name>uint</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator> <literal type="number">3</literal></expr>]</index></expr></range></control> <block>{<block_content>
+  <if_stmt><if>if<condition>(<expr><call><name>bool</name><argument_list>(<argument><expr><name><name>a_in</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>)</argument_list></call></expr>)</condition><block type="pseudo"><block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name><name>a</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></if></if_stmt>
+  <if_stmt><if>if<condition>(<expr><call><name>bool</name><argument_list>(<argument><expr><name><name>b_in</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>)</argument_list></call></expr>)</condition><block type="pseudo"><block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name><name>b</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></if></if_stmt>
+</block_content>}</block></for>
+<comment type="line">// add a to b, storing result in b</comment>
+<expr_stmt><expr><call><name>majority</name> <argument_list type="quantum"><argument><expr><name><name>cin</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>b</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>a</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<for>for <control><init><decl><type><name>uint</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator> <literal type="number">2</literal></expr>]</index></expr></range></control> <block>{<block_content> <expr_stmt><expr><call><name>majority</name> <argument_list type="quantum"><argument><expr><name><name>a</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>, <argument><expr><name><name>b</name><index>[<expr><name>i</name> <operator>+</operator> <literal type="number">1</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>a</name><index>[<expr><name>i</name> <operator>+</operator> <literal type="number">1</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></for>
+<expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name><name>a</name><index>[<expr><literal type="number">3</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>cout</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<for>for <control><init><decl><type><name>uint</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">2</literal><operator>:</operator> <operator>-</operator><literal type="number">1</literal><operator>:</operator> <literal type="number">0</literal></expr>]</index></expr></range></control> <block>{<block_content> <expr_stmt><expr><call><name>unmaj</name> <argument_list type="quantum"><argument><expr><name><name>a</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>,<argument><expr><name><name>b</name><index>[<expr><name>i</name><operator>+</operator><literal type="number">1</literal></expr>]</index></name></expr></argument>,<argument><expr><name><name>a</name><index>[<expr><name>i</name><operator>+</operator><literal type="number">1</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></for>
+<expr_stmt><expr><call><name>unmaj</name> <argument_list type="quantum"><argument><expr><name><name>cin</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>b</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>a</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<measure>measure <expr><name><name>b</name><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">3</literal></expr>]</index></name></expr> -&gt; <name><name>ans</name><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">3</literal></expr>]</index></name>;</measure>
+<measure>measure <expr><name><name>cout</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr> -&gt; <name><name>ans</name><index>[<expr><literal type="number">4</literal></expr>]</index></name>;</measure>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<comment type="line">// quantum teleportation example</comment>
+<version>OPENQASM <literal type="number">3</literal>;</version> <comment type="line">// Version statement is optional</comment>
+<include>include <literal type="string">"stdgates.inc"</literal>;</include>
+<decl_stmt><decl><type><name><name>qubit</name><index>[<expr><literal type="number">3</literal></expr>]</index></name></type> <name>q</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name>bit</name></type> <name>c0</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name>bit</name></type> <name>c1</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name>bit</name></type> <name>c2</name></decl>;</decl_stmt>
+<comment type="line">// optional post-rotation for state tomography</comment>
+<comment type="line">// empty gate body =&gt; identity gate</comment>
+<gate>gate <name>post</name> <parameter_list type="quantum"><parameter><name>q</name></parameter></parameter_list> <block>{<block_content> </block_content>}</block></gate>
+<reset>reset <expr><name>q</name></expr>;</reset>
+<expr_stmt><expr><call><name>U</name><argument_list>(<argument><expr><literal type="number">0.3</literal></expr></argument>, <argument><expr><literal type="number">0.2</literal></expr></argument>, <argument><expr><literal type="number">0.1</literal></expr></argument>)</argument_list> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<expr_stmt><expr><call><name>h</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">1</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">1</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>q</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<barrier>barrier <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list>;</barrier>
+<expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument>, <argument><expr><name><name>q</name><index>[<expr><literal type="number">1</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<expr_stmt><expr><call><name>h</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<expr_stmt><expr><name>c0</name> <operator>=</operator> <operator>measure</operator> <name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr>;</expr_stmt>
+<expr_stmt><expr><name>c1</name> <operator>=</operator> <operator>measure</operator> <name><name>q</name><index>[<expr><literal type="number">1</literal></expr>]</index></name></expr>;</expr_stmt>
+<if_stmt><if>if<condition>(<expr><name>c0</name><operator>==</operator><literal type="number">1</literal></expr>)</condition><block type="pseudo"><block_content> <expr_stmt><expr><call><name>z</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></if></if_stmt>
+<if_stmt><if>if<condition>(<expr><name>c1</name><operator>==</operator><literal type="number">1</literal></expr>)</condition> <block>{<block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></if></if_stmt>  <comment type="line">// braces optional in this case</comment>
+<expr_stmt><expr><call><name>post</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+<expr_stmt><expr><name>c2</name> <operator>=</operator> <operator>measure</operator> <name><name>q</name><index>[<expr><literal type="number">2</literal></expr>]</index></name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<comment type="block">/*
+ * Variational eigensolver example
+ *
+ * Goal is to estimate the energy for a fixed set of parameters.
+ * The parameters are updated outside of this program and a new
+ * OpenQASM circuit is generated for the next iteration.
+ */</comment>
+<include>include <literal type="string">"stdgates.inc"</literal>;</include>
+
+<decl_stmt><decl><type><specifier>const</specifier> <name><name>int</name><index>[<expr><literal type="number">32</literal></expr>]</index></name></type> <name>n</name> <init>= <expr><literal type="number">10</literal></expr></init></decl>;</decl_stmt>         <comment type="line">// number of qubits</comment>
+<decl_stmt><decl><type><specifier>const</specifier> <name><name>int</name><index>[<expr><literal type="number">32</literal></expr>]</index></name></type> <name>layers</name> <init>= <expr><literal type="number">3</literal></expr></init></decl>;</decl_stmt>     <comment type="line">// number of entangler layers</comment>
+<decl_stmt><decl><type><specifier>const</specifier> <name><name>int</name><index>[<expr><literal type="number">32</literal></expr>]</index></name></type> <name>prec</name> <init>= <expr><literal type="number">16</literal></expr></init></decl>;</decl_stmt>      <comment type="line">// precision of all types</comment>
+<decl_stmt><decl><type><specifier>const</specifier> <name><name>int</name><index>[<expr><literal type="number">32</literal></expr>]</index></name></type> <name>shots</name> <init>= <expr><literal type="number">1000</literal></expr></init></decl>;</decl_stmt>   <comment type="line">// number of shots per Pauli observable</comment>
+
+<comment type="line">// Parameters could be written to local variables for this</comment>
+<comment type="line">// iteration, but we will request them using extern functions</comment>
+<extern>extern <function_decl><name>get_parameter</name><parameter_list>(<parameter><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type></decl></parameter>)</parameter_list> -&gt; <type><name><name>angle</name><index>[<expr><name>prec</name></expr>]</index></name></type></function_decl>;</extern>
+<extern>extern <function_decl><name>get_npaulis</name><parameter_list>()</parameter_list> -&gt; <type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type></function_decl>;</extern>
+<extern>extern <function_decl><name>get_pauli</name><parameter_list>(<parameter><decl><type><name><name>int</name><index>[<expr><name>prec</name></expr>]</index></name></type></decl></parameter>)</parameter_list> -&gt; <type><name><name>bit</name><index>[<expr><literal type="number">2</literal> <operator>*</operator> <name>n</name></expr>]</index></name></type></function_decl>;</extern>
+
+<comment type="line">// The energy calculation uses floating point division,</comment>
+<comment type="line">// so we do that calculation in an extern function</comment>
+<extern>extern <function_decl><name>update_energy</name><parameter_list>(<parameter><decl><type><name><name>int</name><index>[<expr><name>prec</name></expr>]</index></name></type></decl></parameter>, <parameter><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type></decl></parameter>, <parameter><decl><type><name><name>float</name><index>[<expr><name>prec</name></expr>]</index></name></type></decl></parameter>)</parameter_list> -&gt; <type><name><name>float</name><index>[<expr><name>prec</name></expr>]</index></name></type></function_decl>;</extern>
+
+<gate>gate <name>entangler</name> <parameter_list type="quantum"><parameter><name>q</name></parameter></parameter_list> <block>{<block_content> <for>for <control><init><decl><type><name>uint</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><name>n</name><operator>-</operator><literal type="number">2</literal></expr>]</index></expr></range></control> <block>{<block_content> <expr_stmt><expr><call><name>cx</name> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>, <argument><expr><name><name>q</name><index>[<expr><name>i</name><operator>+</operator><literal type="number">1</literal></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></for> </block_content>}</block></gate>
+<function>def <name>xmeasure</name><parameter_list>(<parameter><decl><type><name>qubit</name></type> <name>q</name></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type> <block>{<block_content> <expr_stmt><expr><call><name>h</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> <return>return <expr><operator>measure</operator> <name>q</name></expr>;</return> </block_content>}</block></function>
+<function>def <name>ymeasure</name><parameter_list>(<parameter><decl><type><name>qubit</name></type> <name>q</name></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type> <block>{<block_content> <expr_stmt><expr><call><name>s</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> <expr_stmt><expr><call><name>h</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> <return>return <expr><operator>measure</operator> <name>q</name></expr>;</return> </block_content>}</block></function>
+
+<comment type="block">/* Pauli measurement circuit.
+ * The first n-bits of spec are the X component.
+ * The second n-bits of spec are the Z component.
+ */</comment>
+<function>def <name>pauli_measurement</name><parameter_list>(<parameter><decl><type><name><name>bit</name><index>[<expr><literal type="number">2</literal><operator>*</operator><name>n</name></expr>]</index></name></type> <name>spec</name></decl></parameter>, <parameter><decl><type><name><name>qubit</name><index>[<expr><name>n</name></expr>]</index></name></type> <name>q</name></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type> <block>{<block_content>
+  <decl_stmt><decl><type><name>bit</name></type> <name>b</name> <init>= <expr><literal type="number">0</literal></expr></init></decl>;</decl_stmt>
+  <for>for <control><init><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator> <name>n</name> <operator>-</operator> <literal type="number">1</literal></expr>]</index></expr></range></control> <block>{<block_content>
+    <decl_stmt><decl><type><name>bit</name></type> <name>temp</name></decl>;</decl_stmt>
+    <if_stmt><if>if<condition>(<expr><name><name>spec</name><index>[<expr><name>i</name></expr>]</index></name><operator>==</operator><literal type="number">1</literal> <operator>&amp;&amp;</operator> <name><name>spec</name><index>[<expr><name>n</name><operator>+</operator><name>i</name></expr>]</index></name><operator>==</operator><literal type="number">0</literal></expr>)</condition> <block>{<block_content> <expr_stmt><expr><name>temp</name> <operator>=</operator> <call><name>xmeasure</name><argument_list>(<argument><expr><name><name>q</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>)</argument_list></call></expr>;</expr_stmt> </block_content>}</block></if></if_stmt>
+    <if_stmt><if>if<condition>(<expr><name><name>spec</name><index>[<expr><name>i</name></expr>]</index></name><operator>==</operator><literal type="number">0</literal> <operator>&amp;&amp;</operator> <name><name>spec</name><index>[<expr><name>n</name><operator>+</operator><name>i</name></expr>]</index></name><operator>==</operator><literal type="number">1</literal></expr>)</condition> <block>{<block_content> <expr_stmt><expr><name>temp</name> <operator>=</operator> <operator>measure</operator> <name><name>q</name><index>[<expr><name>i</name></expr>]</index></name></expr>;</expr_stmt> </block_content>}</block></if></if_stmt>
+    <if_stmt><if>if<condition>(<expr><name><name>spec</name><index>[<expr><name>i</name></expr>]</index></name><operator>==</operator><literal type="number">1</literal> <operator>&amp;&amp;</operator> <name><name>spec</name><index>[<expr><name>n</name><operator>+</operator><name>i</name></expr>]</index></name><operator>==</operator><literal type="number">1</literal></expr>)</condition> <block>{<block_content> <expr_stmt><expr><name>temp</name> <operator>=</operator> <call><name>ymeasure</name><argument_list>(<argument><expr><name><name>q</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument>)</argument_list></call></expr>;</expr_stmt> </block_content>}</block></if></if_stmt>
+    <expr_stmt><expr><name>b</name> <operator>^=</operator> <name>temp</name></expr>;</expr_stmt>
+  </block_content>}</block></for>
+  <return>return <expr><name>b</name></expr>;</return>
+</block_content>}</block></function>
+
+<comment type="line">// Circuit to prepare trial wave function</comment>
+<function>def <name>trial_circuit</name><parameter_list>(<parameter><decl><type><name><name>qubit</name><index>[<expr><name>n</name></expr>]</index></name></type> <name>q</name></decl></parameter>)</parameter_list> <block>{<block_content>
+  <for>for <control><init><decl><type><name><name>int</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>l</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator> <name>layers</name> <operator>-</operator> <literal type="number">1</literal></expr>]</index></expr></range></control> <block>{<block_content>
+    <for>for <control><init><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator> <name>n</name> <operator>-</operator> <literal type="number">1</literal></expr>]</index></expr></range></control> <block>{<block_content>
+      <decl_stmt><decl><type><name><name>angle</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>theta</name></decl>;</decl_stmt>
+      <expr_stmt><expr><name>theta</name> <operator>=</operator> <call><name>get_parameter</name><argument_list>(<argument><expr><name>l</name> <operator>*</operator> <name>layers</name> <operator>+</operator> <name>i</name></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+      <expr_stmt><expr><call><name>ry</name><argument_list>(<argument><expr><name>theta</name></expr></argument>)</argument_list> <argument_list type="quantum"><argument><expr><name><name>q</name><index>[<expr><name>i</name></expr>]</index></name></expr></argument></argument_list></call></expr>;</expr_stmt>
+    </block_content>}</block></for>
+    <if_stmt><if>if<condition>(<expr><name>l</name> <operator>!=</operator> <name>layers</name> <operator>-</operator> <literal type="number">1</literal></expr>)</condition><block type="pseudo"><block_content> <expr_stmt><expr><call><name>entangler</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></if></if_stmt>
+  </block_content>}</block></for>
+</block_content>}</block></function>
+
+<comment type="block">/* Apply VQE ansatz circuit and measure a Pauli operator
+ * given by spec. Return the number of 1 outcomes.
+ */</comment>
+<function>def <name>counts_for_term</name><parameter_list>(<parameter><decl><type><name><name>bit</name><index>[<expr><literal type="number">2</literal><operator>*</operator><name>n</name></expr>]</index></name></type> <name>spec</name></decl></parameter>, <parameter><decl><type><name><name>qubit</name><index>[<expr><name>n</name></expr>]</index></name></type> <name>q</name></decl></parameter>)</parameter_list> -&gt; <type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type> <block>{<block_content>
+  <decl_stmt><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>counts</name></decl>;</decl_stmt>
+  <for>for <control><init><decl><type><name>uint</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">1</literal><operator>:</operator> <name>shots</name></expr>]</index></expr></range></control> <block>{<block_content>
+    <decl_stmt><decl><type><name>bit</name></type> <name>b</name></decl>;</decl_stmt>
+    <reset>reset <expr><name>q</name></expr>;</reset>
+    <expr_stmt><expr><call><name>trial_circuit</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><name>b</name> <operator>=</operator> <call><name>pauli_measurement</name><argument_list>(<argument><expr><name>spec</name></expr></argument>, <argument><expr><name>q</name></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><name>counts</name> <operator>+=</operator> <call><name><name>int</name><index>[<expr><literal type="number">1</literal></expr>]</index></name><argument_list>(<argument><expr><name>b</name></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+  </block_content>}</block></for>
+  <return>return <expr><name>counts</name></expr>;</return>
+</block_content>}</block></function>
+
+<comment type="line">// Estimate the expected energy</comment>
+<function>def <name>estimate_energy</name><parameter_list>(<parameter><decl><type><name><name>qubit</name><index>[<expr><name>n</name></expr>]</index></name></type> <name>q</name></decl></parameter>)</parameter_list> -&gt; <type><name><name>float</name><index>[<expr><name>prec</name></expr>]</index></name></type> <block>{<block_content>
+  <decl_stmt><decl><type><name><name>float</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>energy</name></decl>;</decl_stmt>
+  <decl_stmt><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>npaulis</name> <init>= <expr><call><name>get_npaulis</name><argument_list>()</argument_list></call></expr></init></decl>;</decl_stmt>
+  <for>for <control><init><decl><type><name><name>int</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>t</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><name>npaulis</name><operator>-</operator><literal type="number">1</literal></expr>]</index></expr></range></control> <block>{<block_content>
+    <decl_stmt><decl><type><name><name>bit</name><index>[<expr><literal type="number">2</literal><operator>*</operator><name>n</name></expr>]</index></name></type> <name>spec</name> <init>= <expr><call><name>get_pauli</name><argument_list>(<argument><expr><name>t</name></expr></argument>)</argument_list></call></expr></init></decl>;</decl_stmt>
+    <decl_stmt><decl><type><name><name>uint</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>counts</name></decl>;</decl_stmt>
+    <expr_stmt><expr><name>counts</name> <operator>=</operator> <call><name>counts_for_term</name><argument_list>(<argument><expr><name>spec</name></expr></argument>, <argument><expr><name>q</name></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+    <expr_stmt><expr><name>energy</name> <operator>=</operator> <call><name>update_energy</name><argument_list>(<argument><expr><name>t</name></expr></argument>, <argument><expr><name>counts</name></expr></argument>, <argument><expr><name>energy</name></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+  </block_content>}</block></for>
+  <return>return <expr><name>energy</name></expr>;</return>
+</block_content>}</block></function>
+
+<decl_stmt><decl><type><name><name>qubit</name><index>[<expr><name>n</name></expr>]</index></name></type> <name>q</name></decl>;</decl_stmt>
+<decl_stmt><decl><type><name><name>float</name><index>[<expr><name>prec</name></expr>]</index></name></type> <name>energy</name></decl>;</decl_stmt>
+
+<expr_stmt><expr><name>energy</name> <operator>=</operator> <call><name>estimate_energy</name><argument_list>(<argument><expr><name>q</name></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+</unit>

@@ -13,4 +13,8 @@
 <version>OPENQASM <literal type="number">3.1</literal>;</version>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<version>OPENQASM <literal type="number">3</literal>;</version>
+</unit>
+
 </unit>

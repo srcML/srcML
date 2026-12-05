@@ -13,4 +13,28 @@
 </block_content>}</block></for>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for>for <control><init><decl><type><name>int</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">3</literal></expr>]</index></expr></range></control> <block>{<block_content> </block_content>}</block></for>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for>for <control><init><decl><type><name>int</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">2</literal><operator>:</operator><literal type="number">20</literal></expr>]</index></expr></range></control> <block>{<block_content> </block_content>}</block></for>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for>for <control><init><decl><type><name>int</name></type> <name>i</name></decl></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">3</literal></expr>]</index></expr></range></control><block type="pseudo"><block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></for>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for>for <control><init><decl><type><name>int</name></type> <name>i</name></decl></init> <range>in <expr><name>a</name></expr></range></control><block type="pseudo"><block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></for>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for>for <control><init><expr><name>i</name></expr></init> <range>in <expr><index>[<expr><literal type="number">0</literal><operator>:</operator><literal type="number">3</literal></expr>]</index></expr></range></control> <block>{<block_content> </block_content>}</block></for>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<for>for <control><init><expr><name>i</name></expr></init> <range>in <expr><name>a</name></expr></range></control><block type="pseudo"><block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt></block_content></block></for>
+</unit>
+
 </unit>

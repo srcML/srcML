@@ -9,4 +9,8 @@
 <include>include <literal type="string">"foo.qasm"</literal>;</include>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<include>include <literal type="string">'a.inc'</literal>;</include>
+</unit>
+
 </unit>

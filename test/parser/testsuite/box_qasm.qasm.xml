@@ -9,4 +9,8 @@
 <box>box <index>[<expr><name>s</name></expr>]</index> <block>{<block_content/>}</block></box>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<box>box <index>[<expr><literal type="number">150ns</literal></expr>]</index> <block>{<block_content> <expr_stmt><expr><call><name>x</name> <argument_list type="quantum"><argument><expr><name>q</name></expr></argument></argument_list></call></expr>;</expr_stmt> </block_content>}</block></box>
+</unit>
+
 </unit>

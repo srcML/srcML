@@ -167,7 +167,8 @@ OPERATORS options { testLiterals = true; } {
         { inLanguage(LANGUAGE_JAVASCRIPT) }?
         { $setType(NAME); } |
 
-        { startline }?
+        // "#" does not start a preprocessor line in OpenQASM (e.g., "#pragma" or "#dim")
+        { startline && !inLanguage(LANGUAGE_OPENQASM) }?
         {
             // mark "#" as a name for JavaScript specifically
             if (inLanguage(LANGUAGE_JAVASCRIPT))
@@ -213,8 +214,8 @@ OPERATORS options { testLiterals = true; } {
     // !, !=, !== (JavaScript)
     '!' ('=' ({ inLanguage(LANGUAGE_JAVASCRIPT) }? '=')?)? |
 
-    // :, := (Python), :: (not Python)
-    ':' ({ inLanguage(LANGUAGE_PYTHON) }? '=' | { !inLanguage(LANGUAGE_PYTHON) }? ':')? |
+    // :, := (Python), :: (not Python/OpenQASM)
+    ':' ({ inLanguage(LANGUAGE_PYTHON) }? '=' | { !inLanguage(LANGUAGE_PYTHON) && !inLanguage(LANGUAGE_OPENQASM) }? ':')? |
 
     // =, ==, => (C#/JavaScript), === (JavaScript)
     '=' ('=' ({ inLanguage(LANGUAGE_JAVASCRIPT) }? '=')? | { (inLanguage(LANGUAGE_CSHARP) && (lastpos != (getColumn() - 1) || prev == ')' || prev == '#')) || inLanguage(LANGUAGE_JAVASCRIPT) }? '>')? |

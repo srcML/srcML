@@ -417,9 +417,14 @@ token_set(srcMLParser, decl_start_qasm_token_set,
     srcMLParser::QASM_READONLY
 )
 
-token_set(srcMLParser, literal_qasm_token_set,
-    srcMLParser::CHAR_START, srcMLParser::COMPLEX_NUMBER, srcMLParser::CONSTANTS, srcMLParser::LITERAL_FALSE,
-    srcMLParser::LITERAL_TRUE, srcMLParser::QUBITS, srcMLParser::STRING_START
+// types that are only keywords in OpenPulse, so they are names everywhere else
+token_set(srcMLParser, pulse_type_qasm_token_set,
+    srcMLParser::QASM_FRAME, srcMLParser::QASM_PORT, srcMLParser::QASM_WAVEFORM
+)
+
+// specifiers that are also used as names in OpenPulse (e.g., "extern f(frame output);")
+token_set(srcMLParser, name_specifier_qasm_token_set,
+    srcMLParser::QASM_INPUT, srcMLParser::QASM_OUTPUT
 )
 
 #endif

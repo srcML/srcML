@@ -83,6 +83,11 @@ constexpr inline auto SRCML_JSX_NS_URI = "http://www.srcML.org/srcML/JSX"sv;
 
 constexpr inline auto SRCML_JSX_NS_DEFAULT_PREFIX = "jsx"sv;
 
+/** srcML OpenPulse namespace uri and default prefix */
+constexpr inline auto SRCML_OPENPULSE_NS_URI = "http://www.srcML.org/srcML/OpenPulse"sv;
+
+constexpr inline auto SRCML_OPENPULSE_NS_DEFAULT_PREFIX = "openpulse"sv;
+
 /** default namespaces */
 const Namespaces default_namespaces = {
     Namespace(SRCML_SRC_NS_DEFAULT_PREFIX,        SRCML_SRC_NS_URI,        NS_STANDARD | NS_REQUIRED),
@@ -92,6 +97,7 @@ const Namespaces default_namespaces = {
     Namespace(SRCML_OPENMP_NS_DEFAULT_PREFIX,     SRCML_OPENMP_NS_URI,     NS_STANDARD),
     Namespace(SRCML_TYPESCRIPT_NS_DEFAULT_PREFIX, SRCML_TYPESCRIPT_NS_URI, NS_STANDARD),
     Namespace(SRCML_JSX_NS_DEFAULT_PREFIX,        SRCML_JSX_NS_URI,        NS_STANDARD),
+    Namespace(SRCML_OPENPULSE_NS_DEFAULT_PREFIX,  SRCML_OPENPULSE_NS_URI,  NS_STANDARD),
 };
 
 const Namespaces starting_namespaces = {

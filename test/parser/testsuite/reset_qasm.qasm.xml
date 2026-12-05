@@ -5,4 +5,12 @@
 <reset>reset <expr><name>qubits</name></expr>;</reset>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<reset>reset <expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr>;</reset>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<reset>reset <expr><literal type="qubit">$0</literal></expr>;</reset>
+</unit>
+
 </unit>
