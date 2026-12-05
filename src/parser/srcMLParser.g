@@ -965,6 +965,423 @@ public:
     }
 
     /*
+      declaration_simple_function_scan
+
+      For declaration_simple_type in C, the check from the token buffer, without parsing, of declaration_simple_check
+      for the name of a function, LA(at), followed by a parameter list and "{" or ";". Returns the kind of declaration,
+      FUNCTION or FUNCTION_DECL, or 0 when the check needs the parse, e.g., for a preprocessor line or a macro after
+      the parameter list.
+    */
+    int declaration_simple_function_scan(unsigned int at = 1) {
+
+        if (!inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_OBJECTIVE_C) || inSkippedTokens())
+            return 0;
+
+        const int first = LA(at);
+        if (first != NAME && first != ERRORPREC && first != MAIN)
+            return 0;
+
+        // as the function alternative of declaration_simple_check
+        if (
+            inTransparentMode(MODE_TYPEDEF)
+            || inMode(MODE_ACCESS_REGION)
+            || (inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+            || inMode(MODE_ENUM)
+            || inTransparentMode(MODE_FRIEND)
+            || inTransparentMode(MODE_FUNCTION_BODY)
+        )
+            return 0;
+
+        // the parameter list, only of names, specifiers, pointers, and indexes, e.g., "(const char *s, int n[2])"
+        unsigned int i = scan_skip(at + 1);
+        if (LA(i) != LPAREN)
+            return 0;
+
+        // a parameter starts with a name or a specifier, e.g., not "*" in "(*p)"
+        bool index = false;
+        bool start = true;
+        for (++i; i < 4096; ++i) {
+
+            const int token = LA(i);
+            if (index) {
+                switch (token) {
+                case RBRACKET:
+                    index = false;
+                    break;
+
+                case NAME:
+                case CONSTANTS:
+                case MULTOPS:
+                case OPERATORS:
+                    break;
+
+                default:
+                    if (!whitespace_token_set.member((unsigned int) token) && token != EOL)
+                        return 0;
+                }
+                continue;
+            }
+
+            switch (token) {
+            case RPAREN:
+                break;
+
+            case LBRACKET:
+                index = true;
+                continue;
+
+            case NAME:
+            case VOID:
+            case CONST:
+            case VOLATILE:
+            case CRESTRICT:
+            case REGISTER:
+            case STRUCT:
+            case UNION:
+            case DOTDOTDOT:
+                start = false;
+                continue;
+
+            case MULTOPS:
+                if (start)
+                    return 0;
+                continue;
+
+            case COMMA:
+                start = true;
+                continue;
+
+            default:
+                if (whitespace_token_set.member((unsigned int) token) || token == EOL)
+                    continue;
+                return 0;
+            }
+            break;
+        }
+
+        if (LA(i) != RPAREN)
+            return 0;
+
+        i = scan_skip(i + 1);
+        if (LA(i) == LCURLY)
+            return FUNCTION;
+        if (LA(i) == TERMINATE)
+            return FUNCTION_DECL;
+
+        return 0;
+    }
+
+    /*
+      declaration_simple_full_scan
+
+      For pattern_statements_simple in C, the check from the token buffer, without parsing, of the syntactic predicate
+      declaration_simple for a declaration of specifiers, a type of names, "void", or a struct or union type, with
+      pointers, and the name of a variable or of a function that declaration_simple_function_scan finds. Returns the
+      position of the name with its kind, or 0 when the check needs the parse, e.g., for a comment or a preprocessor
+      line in the declaration.
+    */
+    unsigned int declaration_simple_full_scan(int& kind) {
+
+        if (!inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_OBJECTIVE_C) || inSkippedTokens())
+            return 0;
+
+        if (inTransparentMode(MODE_CONDITION) || inTransparentMode(MODE_ARGUMENT) || !declaration_simple_scan())
+            return 0;
+
+        // the next token past whitespace, which is 0 for a comment or a preprocessor line
+        auto next = [&](unsigned int i) -> unsigned int {
+            while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
+                ++i;
+            if (LA(i) == PREPROC || skip_tokens_set.member((unsigned int) LA(i)))
+                return 0;
+            return i;
+        };
+
+        // pointers after a name
+        auto pointers = [&](unsigned int i) -> unsigned int {
+            while (i && (LA(i) == MULTOPS || LA(i) == BLOCKOP))
+                i = next(i + 1);
+            return i;
+        };
+
+        // a name that is not part of a compound name, a call, or a CUDA kernel call
+        auto plain = [&](unsigned int after) {
+            const int token = LA(after);
+            return token != PERIOD && token != TRETURN && token != DCOLON && token != LPAREN && token != CUDA
+                && token != MPDEREF && token != DOTDEREF;
+        };
+
+        unsigned int i = 1;
+
+        // the specifiers
+        while (c_specifier_tokens_set.member((unsigned int) LA(i))) {
+            i = next(i + 1);
+            if (!i)
+                return 0;
+        }
+
+        // the lead type
+        if (LA(i) == NAME || LA(i) == VOID) {
+
+            const unsigned int after = next(i + 1);
+            if (!after || !plain(after) || LA(after) == LBRACKET)
+                return 0;
+
+            i = pointers(after);
+
+        } else if (LA(i) == STRUCT || LA(i) == UNION) {
+
+            const unsigned int name = next(i + 1);
+            if (!name || LA(name) != NAME)
+                return 0;
+
+            const unsigned int after = next(name + 1);
+            if (!after || !plain(after) || LA(after) == LBRACKET || LA(after) == LCURLY || LA(after) == COLON)
+                return 0;
+
+            i = pointers(after);
+
+        } else {
+            return 0;
+        }
+
+        // the rest of the type, up to the name, which declaration_simple_check finds
+        for (int parts = 0; i && parts < 64; ++parts) {
+
+            const int token = LA(i);
+            if (token == NAME) {
+
+                const unsigned int after = next(i + 1);
+                if (!after)
+                    return 0;
+
+                // a variable, with any indexes
+                unsigned int end = after;
+                while (end && LA(end) == LBRACKET) {
+
+                    const unsigned int first = next(end + 1);
+                    if (!first || LA(first) == LBRACKET)
+                        return 0;
+
+                    int depth = 1;
+                    unsigned int j = end + 1;
+                    for (; depth > 0 && j < 4096; ++j) {
+
+                        // an index of names, constants, operators, and parentheses, e.g., "[N * 2]"
+                        const int t = LA(j);
+                        switch (t) {
+                        case LBRACKET:
+                            ++depth;
+                            break;
+
+                        case RBRACKET:
+                            --depth;
+                            break;
+
+                        case NAME:
+                        case CONSTANTS:
+                        case OPERATORS:
+                        case MULTOPS:
+                        case LPAREN:
+                        case RPAREN:
+                            break;
+
+                        default:
+                            if (!whitespace_token_set.member((unsigned int) t) && t != EOL)
+                                return 0;
+                        }
+                    }
+                    if (depth != 0)
+                        return 0;
+
+                    end = next(j);
+                }
+                if (!end)
+                    return 0;
+
+                const int stop = LA(end);
+                if (stop == TERMINATE || stop == EQUAL || stop == COMMA || stop == COLON) {
+                    kind = VARIABLE;
+                    return i;
+                }
+
+                // a function
+                if (LA(after) == LPAREN) {
+                    if (end != after)
+                        return 0;
+
+                    const int function_kind = declaration_simple_function_scan(i);
+                    if (!function_kind)
+                        return 0;
+
+                    kind = function_kind;
+                    return i;
+                }
+
+                // a part of the type, as type_identifier
+                if (!plain(after) || LA(after) == LBRACKET)
+                    return 0;
+
+                i = after;
+                continue;
+            }
+
+            switch (token) {
+            case STATIC:
+            case CONST:
+            case VOLATILE:
+            case REGISTER:
+            case MULTOPS:
+                i = next(i + 1);
+                break;
+
+            default:
+                return 0;
+            }
+        }
+
+        return 0;
+    }
+
+    /*
+      set_declaration_simple_full
+
+      For pattern_statements_simple, a simple declaration found by declaration_simple_full_scan, with the state that
+      the syntactic predicate declaration_simple sets.
+    */
+    bool set_declaration_simple_full() {
+
+        int kind = 0;
+        const unsigned int pos = declaration_simple_full_scan(kind);
+        if (!pos)
+            return false;
+
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+
+        declaration_simple_kind = kind;
+        declaration_simple_name_token = LT(pos).get();
+        return true;
+    }
+
+    /*
+      set_declaration_simple_function
+
+      For declaration_simple_type, records the kind and the name of a function found by
+      declaration_simple_function_scan, as declaration_simple_check.
+    */
+    bool set_declaration_simple_function() {
+
+        const int kind = declaration_simple_function_scan();
+        if (!kind)
+            return false;
+
+        declaration_simple_kind = kind;
+        declaration_simple_name_token = LT(1).get();
+        return true;
+    }
+
+    /*
+      call_statement_scan
+
+      For pattern_statements_simple in C, the check from the token buffer, without parsing, that LA(1) is a name
+      followed by one argument list and ";", "->", ".", "=", or an assignment operator.
+    */
+    bool call_statement_scan() {
+
+        if (
+            !inLanguage(LANGUAGE_C)
+            || inLanguage(LANGUAGE_OBJECTIVE_C)
+            || !isoption(parser_options, SRCML_PARSER_OPTION_CPP)
+            || inMode(MODE_ACCESS_REGION)
+            || (inTransparentMode(MODE_ACCESS_REGION) && inMode(MODE_TEMPLATE))
+            || inMode(MODE_ENUM)
+            || inTransparentMode(MODE_FRIEND)
+            || inTransparentMode(MODE_CONDITION)
+            || LA(1) != NAME
+        )
+            return false;
+
+        bool isempty = false;
+        const unsigned int after = call_paren_scan(isempty);
+        if (!after)
+            return false;
+
+        const int token = LA(after);
+        return token == TERMINATE || token == TRETURN || token == PERIOD || token == EQUAL || token == ASSIGNMENT;
+    }
+
+    /*
+      set_call_statement
+
+      For pattern_statements_simple, a call statement found by call_statement_scan, with the state that
+      call_statement_start sets.
+    */
+    bool set_call_statement() {
+
+        if (!call_statement_scan())
+            return false;
+
+        // a new statement, so no "?" or destructor seen yet
+        is_qmark = false;
+        isdestructor = false;
+        return true;
+    }
+
+    /*
+      expression_statement_scan
+
+      For pattern_statements_simple in C, the check from the token buffer, without parsing, that LA(1) is a name
+      followed by member accesses and indexes, e.g., "a[i].x", and an assignment operator, "=", or an operator.
+    */
+    bool expression_statement_scan() {
+
+        // EOL is a token of a preprocessor line
+        if (
+            !inLanguage(LANGUAGE_C)
+            || inLanguage(LANGUAGE_OBJECTIVE_C)
+            || inMode(MODE_ACCESS_REGION)
+            || inMode(MODE_ENUM)
+            || inTransparentMode(MODE_FRIEND)
+            || inTransparentMode(MODE_CONDITION)
+            || inSkippedTokens()
+            || LA(1) != NAME
+        )
+            return false;
+
+        unsigned int i = 1;
+        while (true) {
+            if (LA(i) != NAME)
+                return false;
+            i = scan_skip(i + 1);
+
+            // indexes of the name, e.g., "a[i][j]"
+            while (LA(i) == LBRACKET) {
+                int depth = 0;
+                do {
+                    const int token = LA(i);
+                    if (token == LBRACKET)
+                        ++depth;
+                    else if (token == RBRACKET)
+                        --depth;
+                    else if (token == TERMINATE || token == LCURLY || token == RCURLY || token == PREPROC
+                             || token == antlr::Token::EOF_TYPE)
+                        return false;
+                    ++i;
+                } while (depth > 0);
+                i = scan_skip(i);
+            }
+
+            if (LA(i) != PERIOD && LA(i) != TRETURN)
+                break;
+            i = scan_skip(i + 1);
+        }
+
+        return LA(i) == EQUAL || LA(i) == ASSIGNMENT || LA(i) == OPERATORS;
+    }
+
+    /*
       macro_call_declarator_scan
 
       For macro_call_statement_start in C, the check from the token buffer, without parsing, that the "(" after the
@@ -3427,6 +3844,7 @@ public:
     static const antlr::BitSet skip_tokens_set;
     static const antlr::BitSet class_tokens_set;
     static const antlr::BitSet decl_specifier_tokens_set;
+    static const antlr::BitSet c_specifier_tokens_set;
     static const antlr::BitSet general_operator_tokens_set;
     static const antlr::BitSet identifier_list_tokens_set;
     static const antlr::BitSet whitespace_token_set;
@@ -5063,6 +5481,10 @@ pattern_statements_simple[] { ENTRY_DEBUG } :
         }?
         access_specifier_region |
 
+        // expression statement found from the token buffer
+        { expression_statement_scan() }?
+        expression_statement_simple |
+
         // struct, union, or enum definition
         (type_definition_simple_check)=>
         type_definition_simple |
@@ -5070,6 +5492,14 @@ pattern_statements_simple[] { ENTRY_DEBUG } :
         // struct or union declaration
         (type_declaration_simple_check)=>
         type_declaration_simple |
+
+        // variable declaration, function definition, or function declaration found from the token buffer
+        { set_declaration_simple_full() }?
+        declaration_simple |
+
+        // call found from the token buffer
+        { set_call_statement() }?
+        call_statement |
 
         // variable declaration, function definition, or function declaration
         (declaration_simple)=>
@@ -6202,6 +6632,11 @@ declaration_simple_class_type[] { bool is_compound = false; ENTRY_DEBUG } :
 declaration_simple_type[] { ENTRY_DEBUG } :
         // the name found by the syntactic predicate
         { !guessing && LT(1).get() == declaration_simple_name_token }?
+        declaration_simple_end
+        declaration_simple_name |
+
+        // a function found from the token buffer
+        { set_declaration_simple_function() }?
         declaration_simple_end
         declaration_simple_name |
 
