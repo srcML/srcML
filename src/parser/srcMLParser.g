@@ -4156,32 +4156,43 @@ public:
     }
 
     /*
-      name_ends_c
+      expression_continues_c
 
-      In C, a name followed directly by a token that is not part of a name or a call, as call_scan() finds, is not a
-      call, which the token after it shows without a scan.
+      In C, an expression token that continues to the next expression part in a tight loop, skipping re-entry through
+      the start rule. The token and mode checks gate which expression parts the loop handles.
     */
-    bool name_ends_c() {
+    bool expression_continues_c() {
 
-        if (getLanguage() != LANGUAGE_C || LA(1) != NAME)
-            return false;
-
-        switch (LA(2)) {
-        case TERMINATE:
-        case COMMA:
-        case RPAREN:
-        case RBRACKET:
-        case RCURLY:
+        switch (LA(1)) {
+        case NAME:
+        case CONSTANTS:
         case EQUAL:
-        case ASSIGNMENT:
         case OPERATORS:
-        case QMARK:
-        case COLON:
-            return LT(1)->getText() != "operator"sv;
-
+        case PERIOD:
+        case TRETURN:
+        case REFOPS:
+        case MULTOPS:
+        case DESTOP:
+        case ASSIGNMENT:
+        case STRING_START:
+            break;
         default:
             return false;
         }
+
+        return guessing == 0
+            && !inSkippedTokens()
+            && inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C)
+            && inMode(MODE_EXPRESSION)
+            && !inMode(MODE_EXPECT)
+            && !inMode(MODE_NEST | MODE_STATEMENT)
+            && !inMode(MODE_EAT_TYPE)
+            && !inMode(MODE_ENUM)
+            && !inMode(MODE_FOR_LIKE_LIST)
+            && !inMode(MODE_EXPRESSION_BLOCK)
+            && !inMode(MODE_FUNCTION_TAIL)
+            && !inTransparentMode(MODE_END_LIST_AT_BLOCK)
+            && !inTransparentMode(MODE_OBJECTIVE_C_CALL);
     }
 
     // sets to the current token in the output token stream
@@ -13214,7 +13225,6 @@ statement_part[] {
         {
             inMode(MODE_EXPRESSION | MODE_EXPECT)
             && isoption(parser_options, SRCML_PARSER_OPTION_CPP)
-            && !name_ends_c()
             && perform_call_check(type, isempty, call_count, secondtoken)
             && type == MACRO
         }?
@@ -13226,7 +13236,11 @@ statement_part[] {
 
         // colons were not in the expression rule, but that changed with TypeScript
         { inMode(MODE_EXPRESSION | MODE_EXPECT) && LA(1) != COLON }?
-        expression[type, call_count] |
+        expression[type, call_count]
+        {
+            while (!failed && expression_continues_c())
+                expression_part_plus_linq();
+        } |
 
         // already in an expression and ran into a keyword; stop the expression and markup the keyword statement
         // keyword-based languages (e.g., Python and JavaScript) do not use keyword_statements
@@ -13289,7 +13303,11 @@ statement_part[] {
         // already in an expression
         // colons were not in the expression rule, but that changed with TypeScript
         { inMode(MODE_EXPRESSION) && LA(1) != COLON }?
-        expression_part_plus_linq |
+        expression_part_plus_linq
+        {
+            while (!failed && expression_continues_c())
+                expression_part_plus_linq();
+        } |
 
         // call list in member initialization list
         {
@@ -20520,7 +20538,15 @@ expression_setup_linq[CALL_TYPE type = NOCALL] { ENTRY_DEBUG } :
 
   Handles a linq expression.
 */
-expression_part_plus_linq[CALL_TYPE type = NOCALL, int call_count = 1] { ENTRY_DEBUG } :
+expression_part_plus_linq[CALL_TYPE type = NOCALL, int call_count = 1] {
+
+        if (inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C)) {
+            expression_part_c(type, call_count);
+            return;
+        }
+
+        ENTRY_DEBUG
+} :
         {
             inLanguage(LANGUAGE_CSHARP)
             && next_token() != RPAREN
@@ -20539,6 +20565,11 @@ expression_part[CALL_TYPE type = NOCALL, int call_count = 1] {
         bool flag;
         bool isempty = false;
         ENTRY_DEBUG
+
+        if (inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C)) {
+            expression_part_c(type, call_count);
+            return;
+        }
 
         // special case: expression that starts a Python tuple without parentheses
         if (
@@ -21097,6 +21128,146 @@ expression_part[CALL_TYPE type = NOCALL, int call_count = 1] {
             rcurly_argument |
 
             // variable or literal
+            variable_identifier |
+
+            keyword_name |
+
+            auto_keyword[false] |
+
+            single_keyword_specifier
+        ) |
+
+        literals |
+
+        noexcept_list |
+
+        variable_identifier_array_grammar_sub[flag]
+;
+
+/*
+  expression_part_c
+
+  C-only subset of expression_part, same alternatives in the same order, without non-C language predicates.
+*/
+expression_part_c[CALL_TYPE type = NOCALL, int call_count = 1] {
+        bool flag;
+        bool isempty = false;
+        ENTRY_DEBUG
+} :
+        // ternary
+        {
+            !skip_ternary
+            && !inMode(MODE_TERNARY_CONDITION)
+            && (
+                !inTransparentMode(MODE_TYPE_TS)
+                || !inTransparentMode(MODE_TERNARY | MODE_CONDITION)
+                || inTransparentMode(MODE_TEMPLATE_ARGUMENT_TS)
+            )
+            && perform_ternary_check()
+        }?
+        ternary_expression |
+
+        // cast
+        { inTransparentMode(MODE_INTERNAL_END_PAREN) }?
+        UNION |
+
+        // cast
+        {
+            inTransparentMode(MODE_INTERNAL_END_PAREN)
+            && (
+                LA(1) != CXX_CLASS
+                || !keyword_name_token_set.member(next_token())
+            )
+        }?
+        (CLASS | CXX_CLASS) |
+
+        { next_token() == LPAREN || next_token() == LCURLY }?
+        delegate_anonymous |
+
+        { next_token() == LCURLY }?
+        lambda_anonymous |
+
+        (block_lambda_expression_full) => block_lambda_expression |
+
+        { notdestructor }?
+        sole_destop
+        {
+            notdestructor = false;
+        } |
+
+        { next_token() != LPAREN && next_token() != DOTDOTDOT }?
+        sizeof_unary_expression |
+
+        // call
+        {
+            type == CALL
+            || (
+                perform_call_check(type, isempty, call_count, -1)
+                && type == CALL
+            )
+        }?
+        (call[call_count] | keyword_calls)
+        argument |
+
+        // macro call
+        { type == MACRO }?
+        macro_call |
+
+        (options { generateAmbigWarnings = false; } :
+            general_operators |
+
+            qmark |
+            period |
+            member_pointer |
+            member_pointer_dereference |
+            dot_dereference |
+
+            { function_pointer_name_check() }?
+            function_pointer_name |
+
+            lparen_marked
+
+            {
+                startNewMode(MODE_EXPRESSION | MODE_LIST | MODE_INTERNAL_END_PAREN);
+            }
+
+            (options { greedy = true; } :
+                {
+                    !skip_ternary
+                    && inMode(MODE_TERNARY_CONDITION)
+                    && perform_ternary_check()
+                }?
+                ternary_expression
+            )* |
+
+            { inTransparentMode(MODE_INTERNAL_END_PAREN) }?
+            rparen_expression |
+
+            {
+                startNewMode(MODE_EXPRESSION | MODE_LIST | MODE_TOP);
+                startElement(SBLOCK);
+            }
+
+            LCURLY
+
+            {
+                incCurly();
+                startNewMode(MODE_EXPRESSION | MODE_EXPECT | MODE_LIST | MODE_INTERNAL_END_CURLY);
+            } |
+
+            { inTransparentMode(MODE_INTERNAL_END_CURLY) }?
+            {
+                if (
+                    !inTransparentMode(MODE_CALL)
+                    && !inTransparentMode(MODE_INIT)
+                    && !inTransparentMode(MODE_FUNCTION_CALL)
+                ) {
+                    endDownToMode(MODE_INTERNAL_END_CURLY);
+                    endMode(MODE_INTERNAL_END_CURLY);
+                }
+            }
+            rcurly_argument |
+
             variable_identifier |
 
             keyword_name |
