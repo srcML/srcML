@@ -212,19 +212,63 @@ srcMLOutput::srcMLOutput(TokenStream* ints,
  */
 void srcMLOutput::initNamespaces(const Namespaces& otherns) {
 
-    // start with the default
-    namespaces = default_namespaces;
+    // the namespaces of the archive are those of the first initialization, which are kept as the first namespaces
+    // until the namespaces are replaced, as namespaces are only added, so they are copied only then
+    if (depth != 0 && !archiveNamespacesKept) {
+        archiveNamespaces.assign(namespaces.begin(), namespaces.begin() + static_cast<std::ptrdiff_t>(archiveNamespacesCount));
+        archiveNamespacesKept = true;
+    }
 
-    // merge in the other namespaces
-    namespaces += otherns;
+    // the default namespaces with the other namespaces merged in, which are nearly always the same other namespaces
+    // as the last time in the thread, e.g., those of the archive, so the merged namespaces are kept for them
+    struct MergedNamespaces {
+        Namespaces other;
+        Namespaces merged;
+        bool valid = false;
+    };
+    static thread_local MergedNamespaces merged;
+    const auto same = [](const Namespaces& one, const Namespaces& other) {
+        if (one.size() != other.size())
+            return false;
+        for (size_t i = 0; i < one.size(); ++i) {
+            if (one[i].uri != other[i].uri || one[i].prefix != other[i].prefix || one[i].flags != other[i].flags)
+                return false;
+        }
+        return true;
+    };
+    if (!merged.valid || !same(merged.other, otherns)) {
+        merged.other = otherns;
+        merged.merged.clear();
+        merged.merged.reserve(default_namespaces.size() + otherns.size());
+        merged.merged.assign(default_namespaces.begin(), default_namespaces.end());
+        merged.merged += otherns;
+        merged.valid = true;
+    }
+    namespaces = merged.merged;
 
-    if (depth == 0)
-        archiveNamespaces = namespaces;
+    if (depth == 0) {
+        archiveNamespacesCount = namespaces.size();
+        archiveNamespacesKept = false;
+    }
 
-    // position attributes up to the value, e.g., ' pos:start="', with the prefix of this output
-    const std::string prefix(namespaces[POS].prefix);
-    startAttribute = " " + prefix + (!prefix.empty() ? ":" : "") + "start=\"";
-    endAttribute   = " " + prefix + (!prefix.empty() ? ":" : "") + "end=\"";
+    // position attributes up to the value, e.g., ' pos:start="', with the prefix of this output, kept for the prefix
+    // of the last time in the thread
+    struct PositionAttributes {
+        std::string prefix;
+        std::string start;
+        std::string end;
+        bool valid = false;
+    };
+    static thread_local PositionAttributes position;
+    const std::string_view prefix(namespaces[POS].prefix);
+    if (!position.valid || position.prefix != prefix) {
+        position.prefix = prefix;
+        position.start.assign(" ").append(prefix).append(!prefix.empty() ? ":" : "").append("start=\"");
+        position.end.assign(" ").append(prefix).append(!prefix.empty() ? ":" : "").append("end=\"");
+        position.valid = true;
+    }
+    startAttribute = position.start;
+    endAttribute = position.end;
 }
 
 /**
@@ -463,21 +507,6 @@ void srcMLOutput::closeWriterStartTag() {
 }
 
 /**
- * closeStartTag
- *
- * Close any start tag not yet closed with '>', including one from the text writer.
- */
-ANTLR_ALWAYS_INLINE void srcMLOutput::closeStartTag() {
-
-    if (startTagOpen) {
-        outputRaw(">", 1);
-        startTagOpen = false;
-    } else if (writerPending) {
-        closeWriterStartTag();
-    }
-}
-
-/**
  * outputAttribute
  * @param name attribute name
  * @param value attribute value
@@ -578,7 +607,7 @@ void srcMLOutput::outputNamespaces() {
             if ((ns.flags & NS_STANDARD) && !(ns.flags & NS_ROOT) && !(ns.flags & NS_REQUIRED) && (ns.flags & NS_USED)) {
                 srcMLTextWriterWriteNamespace(xout, ns);
                 continue;
-            } else if ((ns.flags & NS_REGISTERED) && (findNSURI(archiveNamespaces, ns.uri) == archiveNamespaces.end())) {
+            } else if ((ns.flags & NS_REGISTERED) && !inArchiveNamespaces(ns.uri)) {
                 srcMLTextWriterWriteNamespace(xout, ns);
                 continue;
             }
