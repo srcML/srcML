@@ -375,8 +375,17 @@ private:
      */
     void consume() {
 
-        // push the token onto the correct output stream
-        pushCorrectToken();
+        const int la = srcMLParser::LA(1);
+
+        if (!srcMLParser::guessing) {
+            auto& input = *srcMLParser::tokens;
+            if (isSkipToken(la)) {
+                skip().emplace_back(input.takeLT1());
+            } else {
+                flushSkip(output());
+                output().emplace_back(input.takeLT1());
+            }
+        }
 
         // rest of consume process
         srcMLParser::consume();
