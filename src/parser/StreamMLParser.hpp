@@ -147,9 +147,7 @@ public:
     void emptyElement(int id) {
 
         // push a empty element token
-        auto gentoken = antlr::RefToken(antlr::Token::create(tokenPool, id, EMPTYTOKEN));
-
-        pushTokenFlush(gentoken);
+        pushTokenFlush(antlr::RefToken(antlr::Token::create(tokenPool, id, EMPTYTOKEN)));
     }
 
     /**
@@ -293,25 +291,19 @@ private:
     inline void pushSToken(int token) {
 
         // push a new start token
-        auto ntoken = antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN));
-
-        pushToken(ntoken);
+        pushToken(antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN)));
     }
 
     inline void pushSSkipToken(int token) {
 
         // push a new start token
-        auto ntoken = antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN));
-
-        pushSkipToken(ntoken);
+        pushSkipToken(antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN)));
     }
 
     inline void pushSTokenFlush(int token) {
 
         // push a new start token
-        auto ntoken = antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN));
-
-        pushTokenFlush(ntoken);
+        pushTokenFlush(antlr::RefToken(antlr::Token::create(tokenPool, token, STARTTOKEN)));
     }
 
     /**
@@ -382,12 +374,12 @@ private:
             switch (srcMLParser::LA(1)) {
             case srcMLParser::CONTROL_CHAR:
             {
-                antlr::RefToken controlElement = antlr::Token::create(tokenPool, LA(1), EMPTYTOKEN);
+                auto controlElement = antlr::RefToken(antlr::Token::create(tokenPool, LA(1), EMPTYTOKEN));
                 int n = LT(1)->getText()[0];
                 char outar[20 + 2 + 1];
                 snprintf(outar, 22, "0x%02x", n);
                 controlElement->setText(outar);
-                pushSkipToken(controlElement);
+                pushSkipToken(std::move(controlElement));
                 srcMLParser::consume();
 
                 break;
@@ -940,6 +932,14 @@ private:
         output().emplace_back(rtoken);
     }
 
+    inline void pushToken(antlr::RefToken&& rtoken) {
+
+        if (srcMLParser::guessing)
+            return;
+
+        output().emplace_back(std::move(rtoken));
+    }
+
     /**
      * pushTokenFlush
      * @param rtoken token to push onto output stream
@@ -957,6 +957,16 @@ private:
 
         // push the new token into the token buffer
         output().emplace_back(rtoken);
+    }
+
+    void pushTokenFlush(antlr::RefToken&& rtoken) {
+
+        if (srcMLParser::guessing)
+            return;
+
+        flushSkip(output());
+
+        output().emplace_back(std::move(rtoken));
     }
 
     /**
@@ -995,6 +1005,14 @@ private:
 
         // push the new token into the token buffer
         skip().emplace_back(rtoken);
+    }
+
+    inline void pushSkipToken(antlr::RefToken&& rtoken) {
+
+        if (srcMLParser::guessing)
+            return;
+
+        skip().emplace_back(std::move(rtoken));
     }
 
     /**
