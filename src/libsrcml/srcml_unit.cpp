@@ -1194,6 +1194,8 @@ int srcml_write_start_unit(struct srcml_unit* unit) {
 
         unit->unit_translator->set_macro_list(unit->archive->user_macro_list);
 
+        unit->unit_translator->out.setDirectBuffer(output_buffer.get());
+
     } catch(...) {
 
         return SRCML_STATUS_IO_ERROR;
