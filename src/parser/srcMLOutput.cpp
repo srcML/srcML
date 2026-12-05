@@ -1163,20 +1163,21 @@ void srcMLOutput::processOperator(std::string_view text) {
     }
 }
 
-bool srcMLOutput::outputFastTag(const antlr::RefToken& token, const TagText& tag, int type) {
+ANTLR_ALWAYS_INLINE bool srcMLOutput::outputFastTag(const antlr::RefToken& token, const TagText& tag, int type) {
 
-    if (!tag.fast || isoption(options, SRCML_PARSER_OPTION_POSITION))
-        return false;
-
-    if (isstart(token) && !isempty(token)) {
-        closeStartTag();
-        outputRaw(tag.start);
+    if (token->category == STARTTOKEN) {
+        if (startTagOpen) {
+            outputRaw(tag.closedStart);
+        } else {
+            closeStartTag();
+            outputRaw(tag.start);
+        }
         pushOpenElement(type);
         startTagOpen = true;
         return true;
     }
 
-    if (isend(token) && openCount > 0) {
+    if (token->category == ENDTOKEN && openCount != 0) {
         if (startTagOpen) {
             outputRaw("/>", 2);
             startTagOpen = false;
