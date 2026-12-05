@@ -120,7 +120,7 @@ public:
      */
     void startNoSkipElement(int id) {
 
-        srcMLParser::push(id);
+        ModeStack::push(id);
         pushSToken(id);
     }
 
@@ -211,7 +211,7 @@ public:
      */
     void addElement(int id) {
 
-        srcMLParser::push(id);
+        ModeStack::push(id);
     }
 
     /**
@@ -362,6 +362,7 @@ private:
 
     ANTLR_ALWAYS_INLINE void pushSTokenFlush(int token) {
 
+        // almost always, not guessing, and the shared start token exists, after any skipped tokens
         if (!srcMLParser::guessing) {
             if (const antlr::RefToken* shared = sharedElementToken(token, STARTTOKEN)) {
                 flushSkip(output());
@@ -369,6 +370,12 @@ private:
                 return;
             }
         }
+
+        pushSTokenFlushSlow(token);
+    }
+
+    // a start token while guessing, or not yet shared
+    ANTLR_NOINLINE void pushSTokenFlushSlow(int token) {
 
         pushTokenFlush(elementToken(token, STARTTOKEN));
     }
@@ -382,12 +389,19 @@ private:
      */
     ANTLR_ALWAYS_INLINE void pushEToken(int token) {
 
+        // almost always, not guessing, and the shared end token exists
         if (!srcMLParser::guessing) {
             if (const antlr::RefToken* shared = sharedElementToken(token, ENDTOKEN)) {
                 output().emplace_back(*shared);
                 return;
             }
         }
+
+        pushETokenSlow(token);
+    }
+
+    // an end token while guessing, or not yet shared
+    ANTLR_NOINLINE void pushETokenSlow(int token) {
 
         pushToken(elementToken(token, ENDTOKEN));
     }
@@ -1212,7 +1226,7 @@ private:
     /** pool of tokens of the thread of the parser */
     antlr::Token::FreeTokens::List& tokenPool = antlr::Token::FreeTokens::local();
 
-    antlr::RefToken pausetoken = nullptr;
+    antlr::Token* pausetoken = nullptr;
 
     /** abstract method for pausing the output of tokens */
     void pauseStream() {
@@ -1221,7 +1235,7 @@ private:
         if (isSharedElement(current))
             current = antlr::RefToken(antlr::Token::create(tokenPool, current->getType(), current->category));
 
-        pausetoken = current;
+        pausetoken = current.get();
         paused = true;
     }
 
