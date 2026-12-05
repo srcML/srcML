@@ -868,6 +868,30 @@ private:
         return tok;
     }
 
+    TokenVector* nextTokens() final {
+
+        // move all tokens from the deque into the vector for batch output
+        tbvec.clear();
+        for (auto& token : tb)
+            tbvec.emplace_back(std::move(token));
+        tb.clear();
+
+        fillTokenBuffer();
+
+        if (tb.empty())
+            consume();
+
+        while (paused)
+            fillTokenBuffer();
+
+        // move the new tokens from the deque into the vector
+        for (auto& token : tb)
+            tbvec.emplace_back(std::move(token));
+        tb.clear();
+
+        return &tbvec;
+    }
+
     /**
      * pushToken
      * @param rtoken token to push onto output stream
@@ -1068,6 +1092,9 @@ private:
 
     /** token buffer */
     std::deque<antlr::RefToken> tb;
+
+    /** token buffer as a vector for nextTokens() batch output */
+    TokenVector tbvec;
 
     /** skipped token buffer */
     std::deque<antlr::RefToken> skiptb;
