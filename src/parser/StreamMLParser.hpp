@@ -127,6 +127,18 @@ public:
     }
 
     /**
+     * endPlainElement
+     * @param id element to end
+     *
+     * End an element id (xml tag), without the actions of the current mode, as in a local mode.
+     */
+    void endPlainElement(int id) {
+
+        pushEToken(id);
+        ModeStack::pop();
+    }
+
+    /**
      * emptyElement
      * @param id issue empty element
      *
@@ -1124,6 +1136,7 @@ private:
 inline void TokenParser::startElement(int id) { static_cast<StreamMLParser*>(this)->startElement(id); }
 inline void TokenParser::startNoSkipElement(int id) { static_cast<StreamMLParser*>(this)->startNoSkipElement(id); }
 inline void TokenParser::endElement(int id) { static_cast<StreamMLParser*>(this)->endElement(id); }
+inline void TokenParser::endPlainElement(int id) { static_cast<StreamMLParser*>(this)->endPlainElement(id); }
 inline void TokenParser::emptyElement(int id) { static_cast<StreamMLParser*>(this)->emptyElement(id); }
 inline void TokenParser::addElement(int id) { static_cast<StreamMLParser*>(this)->addElement(id); }
 inline void TokenParser::completeSkip() { static_cast<StreamMLParser*>(this)->completeSkip(); }

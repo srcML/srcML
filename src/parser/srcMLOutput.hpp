@@ -392,6 +392,15 @@ private:
     // a run of tokens that are tags of elements without attributes, plain text, or newlines, output directly
     antlr::RefToken* outputFastRun(antlr::RefToken* token, antlr::RefToken* last);
 
+    // a token that is its own element, output directly
+    ANTLR_NOINLINE void outputWrapped(const antlr::RefToken& token);
+
+    // an argument of one token, with its elements
+    ANTLR_NOINLINE void outputArgument(const antlr::RefToken& token);
+
+    // a token of an argument of a few tokens, with the elements it opens and closes
+    ANTLR_NOINLINE void outputArgumentPiece(const antlr::RefToken& token);
+
     // build the tag text of the element of the token type
     void buildTagText(int type, std::string_view prefix, std::string_view name, const Element* attributes);
 

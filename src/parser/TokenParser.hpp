@@ -55,6 +55,9 @@ public:
     /** abstract method for ending an element */
     void endElement(int);
 
+    /** abstract method for ending a plain element without mode actions */
+    void endPlainElement(int);
+
     /** abstract method for starting an empty element */
     void emptyElement(int);
 

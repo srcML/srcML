@@ -124,6 +124,7 @@ header "post_include_hpp" {
 #include <stack>
 #include <Language.hpp>
 #include <ModeStack.hpp>
+#include <srcMLToken.hpp>
 #include <srcml_options.hpp>
 #include <cstdlib>
 #include <unordered_map>
@@ -3050,6 +3051,258 @@ public:
             type = MACRO;
 
         return type;
+    }
+
+    /*
+      cuda_argument_list_scan
+
+      For simple_name_optional_template in C, whether a CUDA argument list may follow the name LA(1), past what is
+      skipped, and true for a preprocessor line, so the parse decides.
+    */
+    bool cuda_argument_list_scan() {
+
+        unsigned int i = 2;
+        while (skip_tokens_set.member((unsigned int) LA(i)) && !(LA(i) == EOL && inSkippedTokens()))
+            ++i;
+
+        return LA(i) == CUDA || LA(i) == PREPROC;
+    }
+
+    bool can_wrap_single_c() {
+
+        return inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C) && !guessing
+            && !isoption(parser_options, SRCML_PARSER_OPTION_POSITION)
+            && !(getMode() & (MODE_ISSUE_EMPTY_AT_POP | MODE_INCLUDE_ATTRIBUTE)).any();
+    }
+
+    bool number_ends_c() {
+
+        ScanTokens scan{*tokens};
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+            ++i;
+
+        const int next = scan.type(i);
+        if (next == OPERATORS)
+            return LT(i)->getText() != "+"sv && LT(i)->getText() != "-"sv;
+
+        return next == TERMINATE || next == COMMA || next == RPAREN || next == RBRACKET || next == RCURLY
+            || next == COLON || next == QMARK || next == EQUAL || next == MULTOPS;
+    }
+
+    /*
+      argument_single_c
+
+      In C, an argument that is one name or number, followed by its "," or ")", e.g., "a" in "f(a, 1)", is one token
+      with its argument, expression, and name or literal elements, instead of their start and end tokens and modes.
+    */
+    bool argument_single_c() {
+
+        const int la = LA(1);
+        if ((la != NAME && la != CONSTANTS) || !can_wrap_single_c() || inSkippedTokens())
+            return false;
+
+        ScanTokens scan{*tokens};
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+            ++i;
+        if (scan.type(i) != COMMA && scan.type(i) != RPAREN)
+            return false;
+
+        if (la == NAME)
+            push_namestack();
+        LT(1)->category = la == NAME ? ARGUMENTNAME : ARGUMENTNUMBER;
+        consume();
+        return true;
+    }
+
+    /*
+      expression_single_c
+
+      In C, an expression that is one name or number, followed by a ",", "}", "]", or ";" that ends it, e.g., "1" in
+      "{ 1, 2 }", is one token with its expression and name or literal elements, instead of their start and end tokens
+      and mode.
+    */
+    bool expression_single_c() {
+
+        const int la = LA(1);
+        if ((la != NAME && la != CONSTANTS) || !can_wrap_single_c() || inSkippedTokens()
+            || !inMode(MODE_EXPRESSION | MODE_EXPECT) || inMode(MODE_CONTROL_INCREMENT)
+            || inTransparentMode(MODE_TERNARY_CONDITION))
+            return false;
+
+        ScanTokens scan{*tokens};
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+            ++i;
+        const int next = scan.type(i);
+        if (next != COMMA && next != RCURLY && next != RBRACKET && next != TERMINATE)
+            return false;
+
+        if (la == NAME)
+            push_namestack();
+        LT(1)->category = la == NAME ? EXPRESSIONNAME : EXPRESSIONNUMBER;
+        consume();
+        return true;
+    }
+
+    /*
+      argument_pieces_c
+
+      In C, an argument of a few tokens, followed by its "," or ")", has its elements on its tokens instead of their
+      start and end tokens and modes: a string, e.g., "\"a\"", a unary operator and a name or number, e.g., "&a", and a
+      member access, e.g., "a->b" or "&a.b".
+    */
+    bool argument_pieces_c() {
+
+        if (!can_wrap_single_c() || inSkippedTokens())
+            return false;
+
+        ScanTokens scan{*tokens};
+
+        auto endsAt = [&](unsigned int i) {
+            while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+                ++i;
+            return scan.type(i) == COMMA || scan.type(i) == RPAREN;
+        };
+
+        if (scan.type(1) == STRING_START) {
+            if (scan.type(2) != STRING_END || LT(2)->leadingSpace || !endsAt(3))
+                return false;
+            LT(1)->category = ARGSTRINGOPEN;
+            LT(2)->category = ARGSTRINGCLOSE;
+            consume();
+            consume();
+            return true;
+        }
+
+        unsigned int i = 1;
+        bool unary = false;
+        if (scan.type(1) == REFOPS || scan.type(1) == MULTOPS || scan.type(1) == OPERATORS) {
+            const std::string_view op = LT(1)->getText();
+            if (op != "&"sv && op != "*"sv && op != "!"sv && op != "~"sv && op != "-"sv)
+                return false;
+            if ((scan.type(2) != NAME && scan.type(2) != CONSTANTS) || LT(2)->leadingSpace)
+                return false;
+            unary = true;
+            i = 2;
+        }
+
+        if (scan.type(i) == CONSTANTS) {
+            if (!unary || !endsAt(i + 1))
+                return false;
+            LT(1)->category = ARGOPERATOROPEN;
+            LT(2)->category = ARGNUMBERCLOSE;
+            consume();
+            consume();
+            return true;
+        }
+        if (scan.type(i) != NAME)
+            return false;
+        unsigned int last = i;
+        while ((scan.type(last + 1) == PERIOD || scan.type(last + 1) == TRETURN) && !LT(last + 1)->leadingSpace
+               && scan.type(last + 2) == NAME && !LT(last + 2)->leadingSpace)
+            last += 2;
+        if (!endsAt(last + 1) || (!unary && last == i))
+            return false;
+
+        if (unary)
+            LT(1)->category = ARGOPERATOROPEN;
+        if (last == i) {
+            LT(i)->category = ARGNAMECLOSE;
+        } else {
+            LT(i)->category = unary ? MEMBERNAMEOPEN : ARGMEMBEROPEN;
+            for (unsigned int k = i + 1; k < last; k += 2) {
+                LT(k)->category = WRAPPEDOPERATOR;
+                LT(k + 1)->category = WRAPPEDNAME;
+            }
+            LT(last - 1)->category = WRAPPEDOPERATOR;
+            LT(last)->category = MEMBERNAMECLOSE;
+        }
+        if (unary)
+            consume();
+        push_namestack();
+        for (unsigned int k = i; k <= last; ++k)
+            consume();
+        return true;
+    }
+
+    bool wrap_single_c(int category) {
+
+        if (!can_wrap_single_c())
+            return false;
+
+        LT(1)->category = category;
+        consume();
+        return true;
+    }
+
+    /*
+      plain_name_c
+
+      A name in C that is complete by itself, as one token instead of start and end tokens around it.
+    */
+    void plain_name_c() {
+
+        push_namestack();
+
+        if (guessing) {
+            consume();
+            return;
+        }
+
+        if (!isoption(parser_options, SRCML_PARSER_OPTION_POSITION)) {
+            LT(1)->category = WRAPPEDNAME;
+            consume();
+            return;
+        }
+
+        startElement(SNAME);
+        consume();
+        endPlainElement(SNAME);
+    }
+
+    /*
+      plain_name_scan
+
+      For compound_name_c, the check from the token buffer that LA(1) is a name that a CUDA argument list does not
+      follow, past what is skipped, so the inner name element that simple_name_optional_template starts would be a NOP.
+      False when the token buffer is not enough, e.g., a comment after the name or a preprocessor line.
+      With alone, also that no token after the name continues the name, so the name is complete by itself.
+    */
+    bool plain_name_scan(bool alone = false) {
+
+        ScanTokens scan{*tokens};
+
+        if (scan.type(1) != NAME || inSkippedTokens())
+            return false;
+
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) scan.type(i)) || scan.type(i) == EOL)
+            ++i;
+
+        const int token = scan.type(i);
+        if (token == CUDA || skip_tokens_set.member((unsigned int) token))
+            return false;
+
+        if (!alone)
+            return true;
+
+        switch (token) {
+        case PERIOD:
+        case TRETURN:
+        case LBRACKET:
+        case MULTOPS:
+        case BLOCKOP:
+        case PREPROC:
+        case MACRO_NAME:
+        case C_ATTRIBUTE:
+        case VISUAL_CXX_ASM:
+        case 1 /* EOF */:
+            return false;
+        default:
+            return true;
+        }
     }
 
     /*
@@ -12705,7 +12958,15 @@ statement_part[] {
 
   Used to mark the left parenthesis operator.
 */
-lparen_marked[] { LightweightElement element(this); ENTRY_DEBUG } :
+lparen_marked[] {
+
+        if (LA(1) == LPAREN && can_wrap_single_c()) {
+            incParen();
+            wrap_single_c(WRAPPEDOPERATOR);
+            return;
+        }
+
+        LightweightElement element(this); ENTRY_DEBUG } :
         {
             incParen();
 
@@ -15421,7 +15682,25 @@ variable_identifier[] { ENTRY_DEBUG } :
 
   Handles a name (including a template argument list).
 */
-simple_name_optional_template[bool push = true] { CompleteElement element(this); TokenPosition tp; ENTRY_DEBUG } :
+simple_name_optional_template[bool push = true] {
+
+        // in C, a name has an inner name element only for a CUDA argument list after it, so any other name is complete
+        // by itself
+        if (
+            inLanguage(LANGUAGE_C)
+            && !inLanguage(LANGUAGE_OBJECTIVE_C)
+            && identifier_list_tokens_set.member((unsigned int) LA(1))
+            && !cuda_argument_list_scan()
+        ) {
+            plain_name_c();
+            return;
+        }
+
+        CompleteElement element(this);
+        TokenPosition tp;
+
+        ENTRY_DEBUG
+} :
         {
             // local mode that is automatically ended by leaving this function
             startNewMode(MODE_LOCAL);
@@ -15589,7 +15868,12 @@ identifier_optional_specifier_destop[bool push, bool& is_nop] { SingleElement el
 
   Handles an identifier.
 */
-identifier[] { SingleElement element(this); ENTRY_DEBUG } :
+identifier[] {
+
+        if (identifier_list_tokens_set.member((unsigned int) LA(1)) && wrap_single_c(WRAPPEDNAME))
+            return;
+
+        SingleElement element(this); ENTRY_DEBUG } :
         {
             startElement(SNAME);
         }
@@ -15639,7 +15923,12 @@ identifier_list[] { ENTRY_DEBUG } :
 
   Handles the most basic form of a name.
 */
-simple_identifier[] { SingleElement element(this); ENTRY_DEBUG } :
+simple_identifier[] {
+
+        if ((LA(1) == NAME || LA(1) == VOID) && wrap_single_c(WRAPPEDNAME))
+            return;
+
+        SingleElement element(this); ENTRY_DEBUG } :
         {
             startElement(SNAME);
         }
@@ -15756,6 +16045,13 @@ pointer_dereference[] { ENTRY_DEBUG bool flag = false; } :
   Used to mark names.
 */
 compound_name[] {
+
+        // a plain name in C is complete by itself, so it needs no checks for what follows it
+        if (inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C) && plain_name_scan(true)) {
+            plain_name_c();
+            return;
+        }
+
         CompleteElement element(this);
         bool iscompound = false;
         bool isparamlist = (
@@ -15787,6 +16083,13 @@ compound_name[] {
   almost 20%.  The solution ("hack") is to start all complex names as operator methods, then replace by NOP if not.
 */
 compound_name_inner[bool index] {
+
+        // a plain name in C is complete by itself, so it needs no local mode or outer and inner names, e.g., "a" in "a + b"
+        if (inLanguage(LANGUAGE_C) && !inLanguage(LANGUAGE_OBJECTIVE_C) && plain_name_scan(true)) {
+            plain_name_c();
+            return;
+        }
+
         CompleteElement element(this);
         TokenPosition tp;
         bool iscompound = false;
@@ -16077,7 +16380,14 @@ catch[antlr::RecognitionException&] {}
   Handles a compound name (C).
 */
 compound_name_c[bool& iscompound] { ENTRY_DEBUG } :
-        (simple_name_optional_template | generic_selection)
+        (options { generateAmbigWarnings = false; } :
+            // a name that a CUDA argument list does not follow needs no inner name element, e.g., "a" in "a + b"
+            { plain_name_scan() }?
+            push_namestack
+            identifier |
+
+            simple_name_optional_template | generic_selection
+        )
 
         (options { greedy = true; } : { !inTransparentMode(MODE_EXPRESSION) }? multopblockop)*
 
@@ -16302,7 +16612,14 @@ specifier[] { ENTRY_DEBUG } :
 
   Used to match a single word specifier.
 */
-single_keyword_specifier[] { SingleElement element(this); ENTRY_DEBUG } :
+single_keyword_specifier[] {
+
+        if ((LA(1) == STATIC || LA(1) == CONST || LA(1) == EXTERN || LA(1) == INLINE || LA(1) == VOLATILE
+                || LA(1) == REGISTER || LA(1) == RESTRICT || LA(1) == CRESTRICT || LA(1) == NORETURN)
+            && wrap_single_c(WRAPPEDSPECIFIER))
+            return;
+
+        SingleElement element(this); ENTRY_DEBUG } :
         {
             startElement(SFUNCTION_SPECIFIER);
         }
@@ -18921,7 +19238,13 @@ class_type_compound_name[bool& is_compound] { ENTRY_DEBUG } :
 /*
   class_type_identifier
 */
-class_type_identifier_keyword[] { SingleElement element(this); ENTRY_DEBUG } :
+class_type_identifier_keyword[] {
+
+        if ((LA(1) == CLASS || LA(1) == CXX_CLASS || LA(1) == STRUCT || LA(1) == UNION || LA(1) == ENUM)
+            && wrap_single_c(WRAPPEDNAME))
+            return;
+
+        SingleElement element(this); ENTRY_DEBUG } :
         {
             startElement(SNAME);
         }
@@ -19195,7 +19518,16 @@ pure_expression_block[] { ENTRY_DEBUG } :
 
   Handles all possible operators.
 */
-general_operators[] { LightweightElement element(this); ENTRY_DEBUG } :
+general_operators[] {
+
+        if (
+            (LA(1) == OPERATORS || LA(1) == ASSIGNMENT || LA(1) == EQUAL || LA(1) == MULTOPS || LA(1) == REFOPS
+                || LA(1) == DESTOP || LA(1) == TEMPOPS || LA(1) == DOTDOTDOT)
+            && wrap_single_c(WRAPPEDOPERATOR)
+        )
+            return;
+
+        LightweightElement element(this); ENTRY_DEBUG } :
         {
             // special tag for TypeScript operators
             if (
@@ -19294,7 +19626,12 @@ sole_destop[] { LightweightElement element(this); ENTRY_DEBUG } :
 
   Used to mark up a right parenthesis.
 */
-rparen_operator[bool markup = true] { LightweightElement element(this); ENTRY_DEBUG } :
+rparen_operator[bool markup = true] {
+
+        if (markup && LA(1) == RPAREN && !inMode(MODE_END_ONLY_AT_RPAREN) && wrap_single_c(WRAPPEDOPERATOR))
+            return;
+
+        LightweightElement element(this); ENTRY_DEBUG } :
         {
             if (markup && !inMode(MODE_END_ONLY_AT_RPAREN))
                 startElement(SOPERATOR);
@@ -19547,7 +19884,12 @@ rbracket[] { ENTRY_DEBUG } :
 
   Handles the "dot" (period) operator.
 */
-period[] { LightweightElement element(this); ENTRY_DEBUG } :
+period[] {
+
+        if (LA(1) == PERIOD && wrap_single_c(WRAPPEDOPERATOR))
+            return;
+
+        LightweightElement element(this); ENTRY_DEBUG } :
         {
             startElement(SOPERATOR);
         }
@@ -19573,7 +19915,12 @@ qmark_period[] { LightweightElement element(this); ENTRY_DEBUG } :
 
   Handles the "->" operator.
 */
-member_pointer[] { LightweightElement element(this); ENTRY_DEBUG } :
+member_pointer[] {
+
+        if (LA(1) == TRETURN && wrap_single_c(WRAPPEDOPERATOR))
+            return;
+
+        LightweightElement element(this); ENTRY_DEBUG } :
         {
             startElement(SOPERATOR);
         }
@@ -19660,7 +20007,13 @@ expression_process[] { ENTRY_DEBUG } :
 
   Used to handle an expression.
 */
-expression[CALL_TYPE type = NOCALL, int call_count = 1] { ENTRY_DEBUG } :
+expression[CALL_TYPE type = NOCALL, int call_count = 1] {
+
+        // an expression of one token is one token with its elements
+        if (expression_single_c())
+            return;
+
+        ENTRY_DEBUG } :
         expression_process
 
         expression_part_plus_linq[type, call_count]
@@ -20562,7 +20915,12 @@ complex_literal[] { LightweightElement element(this); ENTRY_DEBUG } :
 
   Handles literal numbers.
 */
-literal[bool markup = true] { LightweightElement element(this); TokenPosition tp; ENTRY_DEBUG } :
+literal[bool markup = true] {
+
+        if (markup && LA(1) == CONSTANTS && can_wrap_single_c() && number_ends_c() && wrap_single_c(WRAPPEDLITERAL))
+            return;
+
+        LightweightElement element(this); TokenPosition tp; ENTRY_DEBUG } :
         {
             if (markup) {
                 startElement(SLITERAL);
@@ -21114,7 +21472,13 @@ complete_parameter[] { ENTRY_DEBUG } :
 /*
   argument
 */
-argument[] { ENTRY_DEBUG } :
+argument[] {
+
+        // an argument of one token is one token with its elements, and one of a few tokens has its elements on them
+        if (argument_single_c() || argument_pieces_c())
+            return;
+
+        ENTRY_DEBUG } :
         { getParen() == 0 }?
         rparen[false] |
 
@@ -21611,7 +21975,12 @@ parameter_type_count[int& type_count, bool output_type = true] {
 
   A modifier operation.
 */
-multops[] { LightweightElement element(this); ENTRY_DEBUG } :
+multops[] {
+
+        if ((LA(1) == MULTOPS || LA(1) == REFOPS) && wrap_single_c(WRAPPEDMODIFIER))
+            return;
+
+        LightweightElement element(this); ENTRY_DEBUG } :
         {
             startElement(SMODIFIER);
         }
@@ -23410,6 +23779,15 @@ cpp_symbol[] { ENTRY_DEBUG } :
   cpp_define_name
 */
 cpp_define_name[] {
+
+        // in C, the name of a macro without parameters, i.e., without a "(" right after the name, is one token with its
+        // macro and name elements, instead of their start and end tokens in a local mode
+        if (LA(1) == NAME && !(LA(2) == LPAREN && !LT(2)->leadingSpace) && can_wrap_single_c()) {
+            LT(1)->category = MACRONAME;
+            consume();
+            return;
+        }
+
         CompleteElement element(this);
         int line_pos = LT(1)->getLine();
         auto pos = LT(1)->getColumn() + LT(1)->getText().size();
