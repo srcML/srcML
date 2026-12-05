@@ -292,7 +292,20 @@ bool srcml_translator::add_unit(const srcml_unit* unit) {
     int size = unit->content_end - unit->content_begin - 1;
 
     if (size > 0) {
-        xmlTextWriterWriteRawLen(out.getWriter(), BAD_CAST (unit->srcml.data() + unit->content_begin), size);
+        const char* contents = unit->srcml.data() + unit->content_begin;
+
+        xmlOutputBuffer* output = out.getOutputBuffer();
+        if (output && output->writecallback
+            && (!output->encoder || std::string_view(output->encoder->name) == "UTF-8")) {
+
+            xmlTextWriterWriteRawLen(out.getWriter(), BAD_CAST "", 0);
+            xmlTextWriterFlush(out.getWriter());
+
+            output->writecallback(output->context, contents, size);
+            output->written += size;
+        } else {
+            xmlTextWriterWriteRawLen(out.getWriter(), BAD_CAST contents, size);
+        }
     }
 
     // end the unit
