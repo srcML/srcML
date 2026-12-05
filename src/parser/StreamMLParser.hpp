@@ -77,6 +77,14 @@ public:
     void startElement(int id) {
 
         if (ModeStack::canPush() && !srcMLParser::guessing && output().hasRoom(skip().size() + 1)) {
+
+            // the outer element of a name has no token, except with positions, which pair the start and end tokens
+            if (id == srcMLParser::SONAME && !isoption(options, SRCML_PARSER_OPTION_POSITION)) {
+                output().appendMoved(skip());
+                ModeStack::push(id);
+                return;
+            }
+
             if (const antlr::RefToken* shared = sharedElementToken(id, STARTTOKEN)) {
                 output().appendMoved(skip());
                 output().emplace_back_fitting(*shared);
@@ -90,7 +98,16 @@ public:
 
     ANTLR_NOINLINE void startElementSlow(int id) {
 
-        srcMLParser::push(id);
+        ModeStack::push(id);
+
+        // the outer element of a name is not output, so it needs no token, except with positions, which pair the
+        // start and end tokens
+        if (id == srcMLParser::SONAME && !isoption(options, SRCML_PARSER_OPTION_POSITION)) {
+            if (!srcMLParser::guessing)
+                flushSkip(output());
+            return;
+        }
+
         pushSTokenFlush(id);
     }
 
@@ -130,7 +147,11 @@ public:
 
     ANTLR_NOINLINE void endElementSlow(int id) {
 
-        if((srcMLParser::getMode() & srcMLParser::MODE_ISSUE_EMPTY_AT_POP).any())
+        // an element changed to a NOP or an outer name is not output, so it needs no end token, except with
+        // positions, which pair the start and end tokens
+        const bool nop = (id == srcMLParser::SNOP || id == srcMLParser::SONAME) && !isoption(options, SRCML_PARSER_OPTION_POSITION);
+
+        if (!nop && (srcMLParser::getMode() & srcMLParser::MODE_ISSUE_EMPTY_AT_POP).any())
             pushSToken(id);
 
         // grab any c-attribute in the skipped tokens and output those before the end token
@@ -153,8 +174,9 @@ public:
             }
         }
 
-        pushEToken(id);
-        srcMLParser::pop();
+        if (!nop)
+            pushEToken(id);
+        ModeStack::pop();
     }
 
     /**
@@ -198,6 +220,13 @@ public:
      * Returns the current token buffer for elements.
      */
     TokenVector* getOutputBuffer() {
+
+        // tokens already returned one at a time are not in the buffer
+        if (pouttb == &tb && tbfront) {
+            tb.erase(tb.begin(), tb.begin() + static_cast<std::ptrdiff_t>(tbfront));
+            tbfront = 0;
+        }
+
         return pouttb;
     }
 
