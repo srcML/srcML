@@ -159,7 +159,14 @@ private:
     void outputOperator(const antlr::RefToken& token);
 
     // close any start tag not yet closed with '>'
-    void closeStartTag();
+    ANTLR_ALWAYS_INLINE void closeStartTag() {
+        if (startTagOpen) {
+            outputRaw(">", 1);
+            startTagOpen = false;
+        } else if (writerPending) {
+            closeWriterStartTag();
+        }
+    }
 
     // close a start tag of the text writer, e.g., the unit
     ANTLR_NOINLINE void closeWriterStartTag();
@@ -270,6 +277,18 @@ private:
 
     // archive namespaces
     Namespaces archiveNamespaces;
+    size_t archiveNamespacesCount = 0;
+    bool archiveNamespacesKept = false;
+
+    bool inArchiveNamespaces(std::string_view uri) const {
+        const Namespaces& archive = archiveNamespacesKept ? archiveNamespaces : namespaces;
+        const size_t count = archiveNamespacesKept ? archiveNamespaces.size() : std::min(archiveNamespacesCount, namespaces.size());
+        for (size_t i = 0; i < count; ++i) {
+            if (archive[i].uri == uri)
+                return true;
+        }
+        return false;
+    }
 
     // position attributes up to the value, e.g., ' pos:start="', from the prefix of the namespaces
     std::string startAttribute;
