@@ -20,9 +20,18 @@
 #include <optional>
 #include <SRCMLStatus.hpp>
 #include <Timer.hpp>
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
 
 // creates initial unit, parses, and then sends unit to write queue
 void srcml_consume(int /* thread_pool_id */, std::shared_ptr<ParseRequest> prequest, WriteQueue* write_queue) {
+
+#ifdef __APPLE__
+    // the parsing threads are run on the performance cores when they can be, set once for each thread
+    static thread_local const bool qos = pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0) == 0;
+    (void) qos;
+#endif
 
     // error passthrough to output for proper output in trace
     if (prequest->status) {
