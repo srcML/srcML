@@ -201,6 +201,9 @@ void srcml_translator::translate(UTF8CharBuffer* parser_input) {
             // base stream parser srcML connected to lexical analyzer
             StreamMLParser parser(selector, getLanguage(), options);
 
+            if (getLanguage() == LANGUAGE_C && !isoption(options, SRCML_PARSER_OPTION_POSITION))
+                parser.setLeadingSpace(FastKeywordLexer::sharedSpace(antlr::Token::FreeTokens::local()));
+
             // connect local parser to attribute for output
             out.setTokenStream(parser);
 
