@@ -296,71 +296,7 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
     // the position of the text output so far, for the positions of elements
     currentPosition = Position();
 
-    // the tokens are output a buffer at a time when the stream gives them that way, and positions are not needed
     bool ended = false;
-    if (!isoption(options, SRCML_PARSER_OPTION_POSITION)) {
-        try {
-            while (!ended) {
-                TokenVector* tokens = input->nextTokens();
-                if (!tokens)
-                    break;
-
-                antlr::RefToken* token = tokens->begin();
-                antlr::RefToken* const last = tokens->end();
-                while (token != last) {
-
-                    token = outputFastRun(token, last);
-                    if (token == last)
-                        break;
-
-                    if ((*token)->getType() == antlr::Token::EOF_TYPE) {
-                        ended = true;
-                        break;
-                    }
-
-                    outputToken(*token);
-
-                    token->releaseInline();
-                    ++token;
-                }
-            }
-        } catch (...) {
-            const auto& buffer = input->getOutputBuffer();
-            for (const auto& token: *buffer) {
-                if (token)
-                    outputToken(token);
-            }
-            flushOutput();
-            throw;
-        }
-    }
-
-    // with positions, the tokens are also taken a buffer at a time, and moved into the queue of the position
-    if (isoption(options, SRCML_PARSER_OPTION_POSITION)) {
-        try {
-            while (!ended) {
-                TokenVector* tokens = input->nextTokens();
-                if (!tokens)
-                    break;
-
-                for (auto& token : *tokens) {
-                    if (!positionToken(token)) {
-                        ended = true;
-                        break;
-                    }
-                }
-            }
-        } catch (...) {
-            const auto& buffer = input->getOutputBuffer();
-            for (const auto& token: *buffer) {
-                if (token)
-                    outputToken(token);
-            }
-            flushOutput();
-            throw;
-        }
-    }
-
     while (!ended) {
         try {
             const antlr::RefToken& token = input->nextToken();
