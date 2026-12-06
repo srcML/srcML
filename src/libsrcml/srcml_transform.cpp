@@ -641,6 +641,9 @@ int srcml_unit_apply_transforms(struct srcml_archive* archive, struct srcml_unit
         }
     }
 
+    // the srcML of a parsed unit is only put together when needed
+    srcml_unit_complete(unit);
+
     // create a DOM of the unit
 
     std::shared_ptr<xmlDoc> doc(xmlReadMemory(unit->srcml.data(), (int) unit->srcml.size(), 0, 0, XML_PARSE_HUGE), [](xmlDoc* doc) { xmlFreeDoc(doc); });
