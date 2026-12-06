@@ -13,7 +13,8 @@
 #include <iostream>
 #include <string>
 #include <string_view>
-#include <map>
+#include <functional>
+#include <vector>
 #include <mutex>
 #include <condition_variable>
 #include <thread>
@@ -29,11 +30,18 @@ public:
 
     void output(const char* s);
 
-    // file at position is being processed
-    void start(int position, std::string_view filename);
+    // the files parsed and waiting to be output, by position and filename, from the output
+    using Waiting = std::function<void(std::vector<std::pair<int, std::string>>& files)>;
+    void setWaiting(Waiting source);
 
-    // file at position is done processing
-    void finish(int position);
+    // the number of parsing threads
+    void setWorkers(int count);
+
+    // file at position is being processed by the parsing thread
+    void start(int worker, int position, std::string_view filename);
+
+    // file of the parsing thread is done processing
+    void finish(int worker);
 
     inline void totalLOC(size_t floc) {
         loc += floc;
@@ -89,8 +97,9 @@ private:
     struct Parsing {
         std::string filename;
         std::chrono::steady_clock::time_point started;
+        bool active = false;
     };
-    std::map<int, Parsing> active;
+    std::vector<Parsing> workers;
     int drawn = 0;
     std::string shown;
     int frame = 0;
@@ -98,6 +107,7 @@ private:
     std::mutex mutex;
     std::condition_variable cv;
     std::thread ticker;
+    Waiting waiting;
 };
 
 #endif

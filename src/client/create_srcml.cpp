@@ -327,6 +327,8 @@ void create_srcml(const srcml_request_t& srcml_request,
     // write queue for output of parsing
     WriteQueue write_queue(log, destination);
 
+    log.setWorkers(srcml_request.max_threads);
+
     // parsing queue
     ParseQueue parse_queue(srcml_request.max_threads, &write_queue);
 

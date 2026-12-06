@@ -90,14 +90,30 @@ void TraceLog::output(const char* s) {
     std::clog << s;
 }
 
-void TraceLog::start(int position, std::string_view filename) {
+void TraceLog::setWaiting(Waiting source) {
+
+    std::lock_guard<std::mutex> lock(mutex);
+
+    waiting = std::move(source);
+}
+
+void TraceLog::setWorkers(int count) {
+
+    std::lock_guard<std::mutex> lock(mutex);
+
+    workers.resize(static_cast<size_t>(count));
+}
+
+void TraceLog::start(int worker, int position, std::string_view filename) {
 
     if (!terminal)
         return;
 
     std::lock_guard<std::mutex> lock(mutex);
 
-    active.emplace(position, Parsing{ std::string(filename), std::chrono::steady_clock::now() });
+    if (static_cast<size_t>(worker) >= workers.size())
+        workers.resize(static_cast<size_t>(worker) + 1);
+    workers[static_cast<size_t>(worker)] = Parsing{ std::string(filename), std::chrono::steady_clock::now(), true };
 
     // spinner animation runs until the log is done
     if (!progress) {
@@ -120,14 +136,15 @@ void TraceLog::start(int position, std::string_view filename) {
     }
 }
 
-void TraceLog::finish(int position) {
+void TraceLog::finish(int worker) {
 
     if (!terminal)
         return;
 
     std::lock_guard<std::mutex> lock(mutex);
 
-    active.erase(position);
+    if (static_cast<size_t>(worker) < workers.size())
+        workers[static_cast<size_t>(worker)].active = false;
 }
 
 std::string TraceLog::erase() {
@@ -157,7 +174,14 @@ std::string TraceLog::live(int& lines) {
     std::string out = outs.str();
     lines = 1;
 
-    if (active.empty())
+    bool any_active = false;
+    for (const auto& w : workers) {
+        if (w.active) {
+            any_active = true;
+            break;
+        }
+    }
+    if (!any_active)
         return out;
 
     int rows, cols;
@@ -172,8 +196,10 @@ std::string TraceLog::live(int& lines) {
 
     auto now = std::chrono::steady_clock::now();
     int stalled = 0;
-    for (const auto& [position, parsing] : active) {
-        if (now - parsing.started < stall)
+    for (const auto& w : workers) {
+        if (!w.active)
+            continue;
+        if (now - w.started < stall)
             continue;
         ++stalled;
         if (stalled > limit)
@@ -182,7 +208,7 @@ std::string TraceLog::live(int& lines) {
         out += spinner[frame % spinner_size];
         out += "\x1b[0m ";
         out += indent;
-        out += fit(parsing.filename, width);
+        out += fit(w.filename, width);
         out += "\x1b[K\n";
         ++lines;
     }
