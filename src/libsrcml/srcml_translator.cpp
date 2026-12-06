@@ -78,7 +78,7 @@ srcml_translator::srcml_translator(xmlOutputBuffer * output_buffer,
                                  const char* hash,
                                  const char* encoding)
     : Language(language),
-      revision(revision), url(url), filename(filename), version(version), timestamp(timestamp), hash(hash), encoding(encoding), attributes(attributes), namespaces(namespaces),
+      revision(revision), url(url), filename(filename), version(version), timestamp(timestamp), hash(hash), encoding(encoding), attributes(attributes),
       options(op),
       out(0, output_buffer, getLanguageString(), xml_encoding, options, attributes, processing_instruction, tabsize), tabsize(tabsize)
 {
@@ -266,8 +266,9 @@ bool srcml_translator::add_unit(const srcml_unit* unit) {
         out.outputUnitSeparator();
     }
 
-    // if the unit has namespaces, then use those
-    Namespaces mergedns = unit->archive->namespaces;
+    // if the unit has namespaces, then use those, merged in storage of the thread that keeps its room for the next unit
+    static thread_local Namespaces mergedns;
+    mergedns.assign(unit->archive->namespaces.begin(), unit->archive->namespaces.end());
 
     if (unit->namespaces) {
         mergedns += *unit->namespaces;
@@ -295,7 +296,9 @@ bool srcml_translator::add_unit(const srcml_unit* unit) {
     int size = unit->content_end - unit->content_begin - 1;
 
     if (size > 0) {
-        const char* contents = unit->srcml.data() + unit->content_begin;
+        // the content of a parsed unit is written from the srcml as parsed, which has the same content
+        const char* contents = unit->parsed_srcml ? unit->parsed_srcml.get() + unit->parsed_content_begin
+                                                  : unit->srcml.data() + unit->content_begin;
 
         xmlOutputBuffer* output = out.getOutputBuffer();
         if (output && output->writecallback
@@ -335,16 +338,9 @@ bool srcml_translator::add_start_unit(const srcml_unit * unit){
 
     first = false;
 
-    out.startUnit(optional_to_c_str(unit->language, optional_to_c_str(unit->archive->language)),
-                  revision,
-                  optional_to_c_str(unit->url),
-                  optional_to_c_str(unit->filename),
-                  optional_to_c_str(unit->version),
-                  optional_to_c_str(unit->timestamp),
-                  optional_to_c_str(unit->hash),
-                  optional_to_c_str(unit->encoding),
-                  unit->attributes,
-                  false);
+    // only the element, as the start tag of the unit, with its attributes and namespaces, is written again when the
+    // unit ends
+    out.startUnitElement();
 
     return true;
 }
