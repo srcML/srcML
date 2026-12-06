@@ -768,8 +768,7 @@ void UTF8CharBuffer::fill(unsigned int amount) {
 
         // the line of the last "?", at most, when the characters reach it
         if (questionLine == INT_MAX && questionKnown && runEnd >= questionEnd) {
-            const size_t upto = std::max(pos, questionEnd);
-            questionLine = loc + static_cast<int>(std::count(data + pos, data + upto, '\n')) + 1;
+            questionLine = static_cast<int>(std::count(data, data + questionEnd, '\n')) + 1;
         }
 
         // the queue is the characters of the source in memory until a carriage return is converted, so tokens can
