@@ -25,7 +25,7 @@
 #endif
 
 // creates initial unit, parses, and then sends unit to write queue
-void srcml_consume(int /* thread_pool_id */, std::shared_ptr<ParseRequest> prequest, WriteQueue* write_queue) {
+void srcml_consume(int thread_pool_id, std::shared_ptr<ParseRequest> prequest, WriteQueue* write_queue) {
 
 #ifdef __APPLE__
     // the parsing threads are run on the performance cores when they can be, set once for each thread
@@ -94,7 +94,7 @@ void srcml_consume(int /* thread_pool_id */, std::shared_ptr<ParseRequest> prequ
         srcml_unit_set_timestamp(prequest->unit.get(), prequest->time_stamp->data());
 
     // parse the buffer/file, timing as we go
-    write_queue->log.start(prequest->position, prequest->filename ? *prequest->filename : "");
+    write_queue->log.start(thread_pool_id, prequest->position, prequest->filename ? *prequest->filename : "");
     std::optional<Timer> parsetime;
     if (option(SRCML_COMMAND_VERBOSE) && option(SRCML_DEBUG_MODE))
         parsetime.emplace();
@@ -107,7 +107,7 @@ void srcml_consume(int /* thread_pool_id */, std::shared_ptr<ParseRequest> prequ
         prequest->status = srcml_unit_parse_memory(prequest->unit.get(), prequest->buffer.data(), prequest->buffer.size());
 
     }
-    write_queue->log.finish(prequest->position);
+    write_queue->log.finish(thread_pool_id);
     if (prequest->status == SRCML_STATUS_INVALID_ARGUMENT) {
         prequest->status = SRCML_STATUS_IO_ERROR;
         prequest->errormsg = "";

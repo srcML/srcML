@@ -107,7 +107,6 @@ private:
     /** an array of name-value attribute pairs */
     const Attributes& attributes;
 
-    Namespaces namespaces;
 
     /** translation options */
     OPTION_TYPE options;
