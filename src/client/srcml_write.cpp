@@ -142,7 +142,8 @@ void srcml_write_request(std::shared_ptr<ParseRequest> prequest, TraceLog& log, 
     // write the unit
     if (prequest->status == SRCML_STATUS_OK) {
 
-        log.totalLOC(static_cast<size_t>(srcml_unit_get_loc(prequest->unit.get())));
+        if (option(SRCML_COMMAND_VERBOSE) || option(SRCML_DEBUG_MODE) || option(SRCML_TIMING_MODE))
+            log.totalLOC(static_cast<size_t>(srcml_unit_get_loc(prequest->unit.get())));
 
         // chance that a solo unit archive was the input, but transformation was
         // done, so output has to be a full archive
@@ -209,22 +210,31 @@ void srcml_write_request(std::shared_ptr<ParseRequest> prequest, TraceLog& log, 
 
         // logging
         if (option(SRCML_COMMAND_VERBOSE)) {
-            std::ostringstream outs;
-            outs << std::setw(log.isTerminal() ? TraceLog::language_width : 4) << std::left << prequest->language;
-            outs << ' ' << std::setw(log.isTerminal() ? TraceLog::loc_width : 5) << std::right << srcml_unit_get_loc(prequest->unit.get());
+            const int loc = srcml_unit_get_loc(prequest->unit.get());
+            std::string line(prequest->language);
+            const std::size_t language_width = log.isTerminal() ? TraceLog::language_width : 4;
+            if (line.size() < language_width)
+                line.append(language_width - line.size(), ' ');
+            char field[64];
+            snprintf(field, sizeof(field), " %*d", log.isTerminal() ? TraceLog::loc_width : 5, loc);
+            line += field;
             if (option(SRCML_DEBUG_MODE)) {
                 auto runtime = std::round(prequest->runtime * 10) / 10;
-                outs << ' ' << std::setw(6) << std::right << std::fixed << std::setprecision(1) << runtime << "ms";
-                auto kloc = std::round(prequest->runtime > 0 ? (10 * srcml_unit_get_loc(prequest->unit.get()) / prequest->runtime) : 0) / 10;
-                outs << ' ' << std::setw(log.isTerminal() ? TraceLog::klocs_width : 5) << std::right << std::fixed << std::setprecision(1) << kloc;
+                auto kloc = std::round(prequest->runtime > 0 ? (10 * loc / prequest->runtime) : 0) / 10;
+                snprintf(field, sizeof(field), " %6.1fms %*.1f", runtime, log.isTerminal() ? TraceLog::klocs_width : 5, kloc);
+                line += field;
             }
             const char* hash = srcml_unit_get_hash(prequest->unit.get());
-            if (hash)
-                outs << ' ' << (log.isTerminal() ? std::string_view(hash).substr(0, TraceLog::short_hash) : std::string_view(hash));
-            if (prequest->filename)
-                outs << ' ' << *prequest->filename;
+            if (hash) {
+                line += ' ';
+                line += log.isTerminal() ? std::string_view(hash).substr(0, TraceLog::short_hash) : std::string_view(hash);
+            }
+            if (prequest->filename) {
+                line += ' ';
+                line += *prequest->filename;
+            }
 
-            log << 'a' << outs.str();
+            log << 'a' << line;
         }
 
     } else if (prequest->errormsg) {
