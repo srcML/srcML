@@ -1455,6 +1455,39 @@ public:
     }
 
     /*
+      preprocessor_type
+
+      For preprocessor, the element of the directive whose "#" is LA(1), from the token after it that the parse matches,
+      i.e., past whitespace, or SCPP_EMPTY for a directive with no name.
+    */
+    int preprocessor_type() {
+
+        unsigned int i = 2;
+        while (whitespace_token_set.member((unsigned int) LA(i)))
+            ++i;
+
+        switch (LA(i)) {
+        case INCLUDE:   return SCPP_INCLUDE;
+        case DEFINE:    return SCPP_DEFINE;
+        case IFNDEF:    return SCPP_IFNDEF;
+        case UNDEF:     return SCPP_UNDEF;
+        case IF:        return SCPP_IF;
+        case ELIF:      return SCPP_ELIF;
+        case ELSE:      return SCPP_ELSE;
+        case ENDIF:     return SCPP_ENDIF;
+        case IFDEF:     return SCPP_IFDEF;
+        case LINE:      return SCPP_LINE;
+        case PRAGMA:    return SCPP_PRAGMA;
+        case ERRORPREC: return SCPP_ERROR;
+        case WARNING:   return SCPP_WARNING;
+        case REGION:    return SCPP_REGION;
+        case ENDREGION: return SCPP_ENDREGION;
+        case IMPORT:    return SCPP_IMPORT;
+        default:        return SCPP_EMPTY;
+        }
+    }
+
+    /*
       scan_skip
 
       For a check from the token buffer, the position of the first token at or after position i that is not skipped by
@@ -23906,8 +23939,11 @@ preprocessor[] {
         int directive_token = 0;
         bool markblockzero = false;
 
-        TokenPosition tp;
-        TokenPosition tp_directive;
+        // the name of the directive is its own element, without a local mode
+        bool wrapped_directive = false;
+
+        // the type of the directive, from its name after the "#", so its element starts with the type
+        const int directive_type = preprocessor_type();
 
         // parse the end of line
         startNewMode(MODE_PARSE_EOL);
@@ -23916,38 +23952,50 @@ preprocessor[] {
         startNewMode(MODE_PREPROC);
 } :
         {
-            // assume there is an error; will properly set one later
-            startElement(SCPP_EMPTY);
-
-            setTokenPosition(tp);
+            startElement(directive_type);
         }
 
         PREPROC
         markend[directive_token]
 
         {
-            startNewMode(MODE_LOCAL);
+            // in C, the name of a directive of one token is its own element, as one token instead of start and end
+            // tokens around it in a local mode
+            if (
+                directive_type != SCPP_EMPTY
+                && (LA(1) == INCLUDE || LA(1) == DEFINE || LA(1) == IFNDEF || LA(1) == UNDEF || LA(1) == IF
+                    || LA(1) == ELIF || LA(1) == ELSE || LA(1) == ENDIF || LA(1) == IFDEF || LA(1) == LINE
+                    || LA(1) == PRAGMA || LA(1) == ERRORPREC || LA(1) == WARNING || LA(1) == REGION
+                    || LA(1) == ENDREGION || LA(1) == IMPORT)
+                && can_wrap_single_c()
+            ) {
+                LT(1)->category = WRAPPEDDIRECTIVE;
+                wrapped_directive = true;
+            } else {
+                startNewMode(MODE_LOCAL);
 
-            startElement(SCPP_DIRECTIVE);
-
-            setTokenPosition(tp_directive);
+                // a directive with no name has no element for its name, but the whitespace after the "#" is in the
+                // directive, as at the start of the element of a name
+                if (directive_type != SCPP_EMPTY)
+                    startElement(SCPP_DIRECTIVE);
+                else
+                    flushSkip();
+            }
         }
 
         // suppress warnings that should be caused by the empty rule
         (options { generateAmbigWarnings = false; } :
             INCLUDE
             {
-                endMode();
-
-                tp.setType(SCPP_INCLUDE);
+                if (!wrapped_directive)
+                    endMode();
             }
             (cpp_filename)* |
 
             DEFINE
             {
-                endMode();
-
-                tp.setType(SCPP_DEFINE);
+                if (!wrapped_directive)
+                    endMode();
             }
             (options { greedy = true; } :
                 cpp_define_name
@@ -23956,17 +24004,15 @@ preprocessor[] {
 
             IFNDEF
             {
-                endMode();
-
-                tp.setType(SCPP_IFNDEF);
+                if (!wrapped_directive)
+                    endMode();
             }
             cpp_symbol_optional |
 
             UNDEF
             {
-                endMode();
-
-                tp.setType(SCPP_UNDEF);
+                if (!wrapped_directive)
+                    endMode();
             }
             cpp_symbol_optional |
 
@@ -23974,47 +24020,41 @@ preprocessor[] {
             {
                 markblockzero = false;
 
-                endMode();
-
-                tp.setType(SCPP_IF);
+                if (!wrapped_directive)
+                    endMode();
             }
             cpp_condition[markblockzero] |
 
             ELIF
             {
-                endMode();
-
-                tp.setType(SCPP_ELIF);
+                if (!wrapped_directive)
+                    endMode();
             }
             cpp_condition[markblockzero] |
 
             ELSE
             {
-                endMode();
-
-                tp.setType(SCPP_ELSE);
+                if (!wrapped_directive)
+                    endMode();
             } |
 
             ENDIF
             {
-                endMode();
-
-                tp.setType(SCPP_ENDIF);
+                if (!wrapped_directive)
+                    endMode();
             } |
 
             IFDEF
             {
-                endMode();
-
-                tp.setType(SCPP_IFDEF);
+                if (!wrapped_directive)
+                    endMode();
             }
             cpp_symbol_optional |
 
             LINE
             {
-                endMode();
-
-                tp.setType(SCPP_LINE);
+                if (!wrapped_directive)
+                    endMode();
             }
             (options { generateAmbigWarnings = false; } :
                 cpp_linenumber
@@ -24026,9 +24066,8 @@ preprocessor[] {
 
             PRAGMA
             {
-                endMode();
-
-                tp.setType(SCPP_PRAGMA);
+                if (!wrapped_directive)
+                    endMode();
             }
             (
                 (OMP_OMP) => omp_directive |
@@ -24040,47 +24079,42 @@ preprocessor[] {
 
             ERRORPREC
             {
-                endMode();
-
-                tp.setType(SCPP_ERROR);
+                if (!wrapped_directive)
+                    endMode();
             }
             (cpp_literal)* |
 
             WARNING
             {
-                endMode();
-
-                tp.setType(SCPP_WARNING);
+                if (!wrapped_directive)
+                    endMode();
             }
             (cpp_literal)* |
 
             REGION
             {
-                endMode();
-
-                tp.setType(SCPP_REGION);
+                if (!wrapped_directive)
+                    endMode();
             }
             (cpp_symbol)* |
 
             ENDREGION
             {
-                endMode();
-
-                tp.setType(SCPP_ENDREGION);
+                if (!wrapped_directive)
+                    endMode();
             } |
 
             IMPORT
             {
-                endMode();
-
-                tp.setType(SCPP_IMPORT);
+                if (!wrapped_directive)
+                    endMode();
             }
             (cpp_filename)* |
 
             // blank preproc; suppress ()* warning
             {
-                tp_directive.setType(SNOP);
-                endMode();
+                if (!wrapped_directive)
+                    endMode();
             }
 
             (options { greedy = true; } : cpp_garbage)*
