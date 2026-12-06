@@ -11,6 +11,8 @@
 #include <srcml_sax2_reader.hpp>
 #include <UTF8CharBuffer.hpp>
 #include <memory>
+#include <mutex>
+#include <vector>
 #include <libxml2_utilities.hpp>
 #include <fcntl.h>
 #include <functional>
@@ -451,7 +453,36 @@ int srcml_unit_get_loc(const struct srcml_unit* unit) {
     if (unit == nullptr)
         return -1;
 
+    if (unit->loc < 0 && (unit->read_header || unit->read_body))
+        srcml_unit_get_src(const_cast<srcml_unit*>(unit));
+
     return unit->loc;
+}
+
+/**
+ * srcml_unit_complete
+ * @param unit a srcml unit
+ *
+ * Create the srcml of a parsed unit from the srcml as parsed and the rewritten start tag, when it is first needed.
+ */
+void srcml_unit_complete(struct srcml_unit* unit) {
+
+    if (!unit->parsed_srcml)
+        return;
+
+    unit->srcml.assign(unit->parsed_start_tag);
+    if (unit->parsed_has_content) {
+        unit->srcml.reserve(unit->srcml.size() + 1 + (unit->parsed_size - unit->parsed_content_begin));
+        unit->srcml += '>';
+        unit->srcml.append(unit->parsed_srcml.get() + unit->parsed_content_begin,
+                           unit->parsed_size - unit->parsed_content_begin);
+    } else {
+        unit->srcml += '/';
+        unit->srcml += '>';
+    }
+
+    unit->parsed_srcml.reset();
+    unit->parsed_start_tag.clear();
 }
 
 /**
@@ -488,6 +519,8 @@ const char* srcml_unit_get_srcml(struct srcml_unit* unit) {
     if (unit == nullptr || (!unit->read_body && !unit->read_header))
         return 0;
 
+    srcml_unit_complete(unit);
+
     if (!unit->read_body && (unit->archive->type == SRCML_ARCHIVE_READ || unit->archive->type == SRCML_ARCHIVE_RW))
         unit->archive->reader->read_body(unit);
 
@@ -510,6 +543,8 @@ const char* srcml_unit_get_srcml_outer(struct srcml_unit* unit) {
 
     if (unit == nullptr || (!unit->read_body && !unit->read_header))
         return 0;
+
+    srcml_unit_complete(unit);
 
     if (!unit->read_body && (unit->archive->type == SRCML_ARCHIVE_READ || unit->archive->type == SRCML_ARCHIVE_RW))
         unit->archive->reader->read_body(unit);
@@ -570,6 +605,8 @@ const char* srcml_unit_get_srcml_inner(struct srcml_unit* unit) {
 
     if (unit == nullptr || (!unit->read_body && !unit->read_header))
         return 0;
+
+    srcml_unit_complete(unit);
 
     if (!unit->read_body && (unit->archive->type == SRCML_ARCHIVE_READ || unit->archive->type == SRCML_ARCHIVE_RW))
         unit->archive->reader->read_body(unit);
@@ -813,6 +850,9 @@ int srcml_unit_parse_memory(struct srcml_unit* unit, const char* src_buffer, siz
     if (unit == nullptr || (buffer_size && src_buffer == nullptr))
         return SRCML_STATUS_INVALID_ARGUMENT;
 
+    // srcML is about four times the size of the source
+    unit->output_size_hint = buffer_size * 4;
+
     return srcml_unit_parse_internal(unit, 0, [src_buffer, buffer_size](const char* encoding, bool output_hash, std::optional<std::string>& hash)-> UTF8CharBuffer* {
 
         return new UTF8CharBuffer(src_buffer ? src_buffer : "", buffer_size, encoding, output_hash, hash);
@@ -898,6 +938,8 @@ const char* srcml_unit_get_src(struct srcml_unit* unit) {
     if (unit == nullptr || (!unit->read_body && !unit->read_header))
         return nullptr;
 
+    srcml_unit_complete(unit);
+
     if (!unit->read_body && (unit->archive->type == SRCML_ARCHIVE_READ || unit->archive->type == SRCML_ARCHIVE_RW))
         unit->archive->reader->read_body(unit);
 
@@ -905,6 +947,12 @@ const char* srcml_unit_get_src(struct srcml_unit* unit) {
     // generate this source from the srcml
     if (!unit->src) {
         unit->src = extract_src(unit->srcml);
+    }
+
+    if (unit->loc < 0) {
+        unit->loc = static_cast<int>(std::count(unit->src->begin(), unit->src->end(), '\n'));
+        if (!unit->src->empty() && unit->src->back() != '\n')
+            ++unit->loc;
     }
 
     return unit->src->data();
@@ -922,6 +970,8 @@ ssize_t srcml_unit_get_src_size(struct srcml_unit* unit) {
 
     if (unit == nullptr || (!unit->read_body && !unit->read_header))
         return -1;
+
+    srcml_unit_complete(unit);
 
     if (!unit->read_body && (unit->archive->type == SRCML_ARCHIVE_READ || unit->archive->type == SRCML_ARCHIVE_RW))
         unit->archive->reader->read_body(unit);
@@ -1150,12 +1200,14 @@ int srcml_write_start_unit(struct srcml_unit* unit) {
     if (unit == nullptr)
         return SRCML_STATUS_INVALID_ARGUMENT;
 
-    // setup the output buffer where the srcML will be created
-    std::unique_ptr<xmlBuffer> output_buffer(xmlBufferCreate());
+    // setup the output buffer where the srcML will be created, with room for the expected size, as the srcML is
+    // several times the size of the source
+    std::unique_ptr<xmlBuffer> output_buffer(srcml_take_output_buffer(unit->output_size_hint));
     if (!output_buffer)
         return SRCML_STATUS_IO_ERROR;
 
-    xmlOutputBufferPtr obuffer = xmlOutputBufferCreateBuffer(output_buffer.get(), xmlFindCharEncodingHandler("UTF-8"));
+    // the srcML is created in UTF-8, so no encoder is needed
+    xmlOutputBufferPtr obuffer = xmlOutputBufferCreateBuffer(output_buffer.get(), nullptr);
     if (!obuffer)
         return SRCML_STATUS_IO_ERROR;
 
@@ -1165,8 +1217,12 @@ int srcml_write_start_unit(struct srcml_unit* unit) {
         auto options = unit->archive->options;
         options &= ~(unsigned long long)(SRCML_OPTION_ARCHIVE);
 
-        if (!(unit->namespaces))
-            unit->namespaces = unit->archive->namespaces;
+        // with room for the namespaces the parse adds, so they are copied into it without growing it
+        if (!(unit->namespaces)) {
+            unit->namespaces = Namespaces();
+            unit->namespaces->reserve(default_namespaces.size() + unit->archive->namespaces.size());
+            unit->namespaces->assign(unit->archive->namespaces.begin(), unit->archive->namespaces.end());
+        }
 
         if (unit->unit_translator) {
             unit->unit_translator->close();
@@ -1223,6 +1279,8 @@ int srcml_write_start_unit(struct srcml_unit* unit) {
     return SRCML_STATUS_OK;
 }
 
+namespace { std::string unitStartTag(const srcml_unit* unit); }
+
 /**
  * srcml_write_end_unit
  * @param archive a srcml archive opened for writing
@@ -1255,8 +1313,8 @@ int srcml_write_end_unit(struct srcml_unit* unit) {
     // flush before detaching
     xmlTextWriterFlush(unit->unit_translator->output_textwriter());
 
-    // store the generated srcml in a char buffer
-    char* srcml = (char*) xmlBufferDetach(unit->output_buffer);
+    // the generated srcml stays in its buffer, with its size
+    const size_t srcml_size = (size_t) xmlBufferLength(unit->output_buffer);
 
     // loc counted during output when parsed from source (before the translator is replaced)
     std::optional<int> loc;
@@ -1267,33 +1325,42 @@ int srcml_write_end_unit(struct srcml_unit* unit) {
     int content_begin = unit->content_begin;
     int content_end = unit->content_end;
 
-    // redo the start element with the namespaces found in the document
-    srcml_write_start_unit(unit);
-    char* start_tag = (char*) xmlBufferDetach(unit->output_buffer);
+    // the translator of the srcml is finished before its buffer is kept, so nothing else writes in it
+    unit->unit_translator->close();
+    delete unit->unit_translator;
+    unit->unit_translator = nullptr;
+    xmlBuffer* const srcml = unit->output_buffer;
+    unit->output_buffer = nullptr;
 
-    // recreate the unit with the newly generated start tag, which
-    // contains all the used namespaces
-    unit->srcml.assign(start_tag);
-
-    if (content_begin != content_end) {
-        unit->srcml += '>';
-        unit->srcml.append(srcml + content_begin);
-    } else {
-        unit->srcml += '/';
-        unit->srcml += '>';
+    // the start tag with the namespaces found in the document, built directly instead of by another translator
+    const std::string start_tag = unitStartTag(unit);
+    unit->content_begin = (int) start_tag.size() + 1;
+    {
+        auto pos = start_tag.find("xmlns");
+        unit->insert_begin = (int) pos;
+        auto firstquotePos = start_tag.find("\"", pos + 1);
+        auto secondquotePos = start_tag.find("\"", firstquotePos + 1);
+        unit->insert_end = (int) secondquotePos + 2;
     }
 
     // content end is changed since the start unit tag was rewritten
     unit->content_end += (unit->content_begin - content_begin);
 
-    free(start_tag);
-    free(srcml);
+    // keep the srcml as parsed and the newly generated start tag, which contains all the used namespaces, so that
+    // the srcml of the unit is created only when it is needed, as output uses the content directly
+    unit->parsed_srcml.reset(srcml);
+    unit->parsed_size = srcml_size;
+    unit->parsed_content_begin = content_begin;
+    unit->parsed_has_content = content_begin != content_end;
+    unit->parsed_start_tag.assign(start_tag);
+    unit->srcml.clear();
 
     // record the loc
     if (loc && !unit->src) {
         unit->loc = *loc;
     } else {
         if (!unit->src) {
+            srcml_unit_complete(unit);
             unit->src = extract_src(unit->srcml);
         }
 
@@ -1301,12 +1368,6 @@ int srcml_write_end_unit(struct srcml_unit* unit) {
         if (!unit->src->empty() && unit->src->back() != '\n')
             ++unit->loc;
     }
-
-    // finished with any parsing
-    delete unit->unit_translator;
-    unit->unit_translator = 0;
-
-    xmlBufferFree(unit->output_buffer);
 
     unit->read_body = true;
 
@@ -1546,5 +1607,183 @@ void srcml_unit_free(struct srcml_unit* unit) {
         srcml_write_end_unit(unit);
 
     delete unit;
+}
+
+namespace {
+
+    // the output buffers that units released, for the next units, except for large ones, and as many as there are
+    // units in progress, about
+    struct OutputBuffers {
+        std::mutex mutex;
+        std::vector<xmlBuffer*> buffers;
+
+        ~OutputBuffers() {
+            for (auto* b : buffers)
+                xmlBufferFree(b);
+        }
+    };
+
+    OutputBuffers& outputBuffers() {
+        static OutputBuffers instance;
+        return instance;
+    }
+
+    void appendAttribute(std::string& tag, std::string_view name, std::string_view value) {
+        tag += ' ';
+        tag += name;
+        tag += "=\"";
+        for (const char c : value) {
+            switch (c) {
+            case '&': tag += "&amp;"; break;
+            case '<': tag += "&lt;"; break;
+            case '>': tag += "&gt;"; break;
+            case '"': tag += "&quot;"; break;
+            case '\n': tag += "&#10;"; break;
+            case '\r': tag += "&#13;"; break;
+            case '\t': tag += "&#9;"; break;
+            default: tag += c; break;
+            }
+        }
+        tag += '"';
+    }
+
+    // the start tag of a parsed unit, up to the '>', with the namespaces used in it, as the output of a unit by itself
+    // writes it
+    std::string unitStartTag(const srcml_unit* unit) {
+
+        const auto options = unit->archive->options & ~(unsigned long long)(SRCML_OPTION_ARCHIVE);
+
+        // the namespaces of the output, which are the namespaces of the unit when they start with the default
+        // namespaces in order, with their flags, as after a parse, since merging them into the default namespaces
+        // gives the same namespaces, and otherwise are merged
+        const Namespaces& unitns = *unit->namespaces;
+        bool merged = unitns.size() >= default_namespaces.size();
+        for (size_t i = 0; merged && i < default_namespaces.size(); ++i)
+            merged = unitns[i].uri == default_namespaces[i].uri
+                     && (unitns[i].flags & default_namespaces[i].flags) == default_namespaces[i].flags;
+        for (size_t i = default_namespaces.size(); merged && i < unitns.size(); ++i)
+            merged = findNSURI(default_namespaces, unitns[i].uri) == default_namespaces.end()
+                     && findNSURI(unitns, unitns[i].uri) == unitns.begin() + static_cast<std::ptrdiff_t>(i);
+        Namespaces mergedns;
+        if (!merged) {
+            mergedns = default_namespaces;
+            mergedns += unitns;
+        }
+        const Namespaces& namespaces = merged ? unitns : mergedns;
+
+        // the options mark namespaces as used
+        auto used = [&](const Namespace& ns) {
+            return (ns.flags & NS_USED)
+                   || ((options & SRCML_OPTION_CPP_DECLARED) && ns.uri == SRCML_CPP_NS_URI)
+                   || ((options & SRCML_PARSER_OPTION_POSITION) && ns.uri == SRCML_POSITION_NS_URI)
+                   || ((options & SRCML_OPTION_DEBUG) && ns.uri == SRCML_ERROR_NS_URI);
+        };
+
+        std::string tag = "<";
+        if (!namespaces[SRC].prefix.empty()) {
+            tag += namespaces[SRC].prefix;
+            tag += ':';
+        }
+        tag += "unit";
+
+        // the namespaces, as for a unit that is not in an archive
+        if (options & SRCML_OPTION_NAMESPACE_DECL) {
+            for (const auto& ns : namespaces) {
+                const bool standard = ns.flags & NS_STANDARD;
+                if ((standard && ((ns.flags & NS_REQUIRED) || ((ns.flags & NS_ROOT) && used(ns))))
+                    || ((ns.flags & NS_REGISTERED) && !standard)
+                    || (standard && !(ns.flags & NS_ROOT) && !(ns.flags & NS_REQUIRED) && used(ns))) {
+                    std::string name = "xmlns";
+                    if (!ns.prefix.empty()) {
+                        name += ':';
+                        name += ns.prefix;
+                    }
+                    appendAttribute(tag, name, ns.uri);
+                }
+            }
+        }
+
+        // the options, where each option replaces the one before
+        std::string_view soptions;
+        if (options & SRCML_PARSER_OPTION_CPP_TEXT_ELSE)
+            soptions = "CPP_TEXT_ELSE";
+        if (options & SRCML_PARSER_OPTION_CPP_MARKUP_IF0)
+            soptions = "CPP_MARKUP_IF0";
+        if (options & SRCML_OPTION_LINE)
+            soptions = "LINE";
+
+        if (unit->revision)
+            appendAttribute(tag, UNIT_ATTRIBUTE_REVISION, *unit->revision);
+        if (unit->language)
+            appendAttribute(tag, UNIT_ATTRIBUTE_LANGUAGE, *unit->language);
+        else if (unit->archive->language)
+            appendAttribute(tag, UNIT_ATTRIBUTE_LANGUAGE, *unit->archive->language);
+        if (unit->url)
+            appendAttribute(tag, UNIT_ATTRIBUTE_URL, *unit->url);
+        if (unit->filename)
+            appendAttribute(tag, UNIT_ATTRIBUTE_FILENAME, *unit->filename);
+        if (unit->version)
+            appendAttribute(tag, UNIT_ATTRIBUTE_VERSION, *unit->version);
+        if (options & SRCML_PARSER_OPTION_POSITION) {
+            std::string name(namespaces[POS].prefix);
+            if (!name.empty())
+                name += ':';
+            name += "tabs";
+            appendAttribute(tag, name, std::to_string(unit->archive->tabstop));
+        }
+        if (unit->timestamp)
+            appendAttribute(tag, UNIT_ATTRIBUTE_TIMESTAMP, *unit->timestamp);
+        if (unit->hash)
+            appendAttribute(tag, UNIT_ATTRIBUTE_HASH, *unit->hash);
+        if (options & SRCML_PARSER_OPTION_STORE_ENCODING)
+            appendAttribute(tag, UNIT_ATTRIBUTE_SOURCE_ENCODING,
+                            unit->encoding && !unit->encoding->empty() ? std::string_view(*unit->encoding) : "UTF-8"sv);
+        if (!soptions.empty())
+            appendAttribute(tag, UNIT_ATTRIBUTE_OPTIONS, soptions);
+        for (const auto& attribute : unit->attributes) {
+            std::string name;
+            if (!attribute.prefix.empty()) {
+                name += attribute.prefix;
+                name += ':';
+            }
+            name += attribute.name;
+            appendAttribute(tag, name, attribute.value);
+        }
+
+        return tag;
+    }
+}
+
+xmlBuffer* srcml_take_output_buffer(size_t hint) {
+
+    OutputBuffers& pool = outputBuffers();
+    std::lock_guard<std::mutex> lock(pool.mutex);
+    if (!pool.buffers.empty()) {
+        xmlBuffer* buffer = pool.buffers.back();
+        pool.buffers.pop_back();
+        xmlBufferEmpty(buffer);
+        if (hint > 0 && xmlBufferLength(buffer) == 0)
+            xmlBufferGrow(buffer, static_cast<unsigned int>(hint));
+        return buffer;
+    }
+    xmlBuffer* buffer = xmlBufferCreate();
+    if (buffer && hint > 0)
+        xmlBufferGrow(buffer, static_cast<unsigned int>(hint));
+    return buffer;
+}
+
+void srcml_give_output_buffer(xmlBuffer* buffer) {
+
+    if (!buffer)
+        return;
+
+    OutputBuffers& pool = outputBuffers();
+    std::lock_guard<std::mutex> lock(pool.mutex);
+    // keep buffers up to a reasonable count
+    if (pool.buffers.size() < 32) {
+        pool.buffers.push_back(buffer);
+    } else {
+        xmlBufferFree(buffer);
+    }
 }
 

@@ -115,6 +115,42 @@ struct srcml_archive {
  * Hold data pertaining to a unit in an archive,
  * such as the transformed or collected unit.
  */
+// the output buffer of a unit, from the output buffers that units released, which have room for most units, so the
+// memory of the srcml is reused instead of allocated and grown for each unit
+xmlBuffer* srcml_take_output_buffer(size_t hint);
+
+// an output buffer that a unit is finished with, kept for another unit
+void srcml_give_output_buffer(xmlBuffer* buffer);
+
+// the buffer of the srcml as parsed, given back for another unit when it is released
+class srcml_parsed_buffer {
+public:
+    srcml_parsed_buffer() = default;
+    srcml_parsed_buffer(const srcml_parsed_buffer&) = delete;
+    srcml_parsed_buffer& operator=(const srcml_parsed_buffer&) = delete;
+    srcml_parsed_buffer(srcml_parsed_buffer&& other) noexcept : buffer(other.buffer) { other.buffer = nullptr; }
+    srcml_parsed_buffer& operator=(srcml_parsed_buffer&& other) noexcept {
+        if (this != &other) {
+            reset();
+            buffer = other.buffer;
+            other.buffer = nullptr;
+        }
+        return *this;
+    }
+    ~srcml_parsed_buffer() { reset(); }
+
+    void reset(xmlBuffer* next = nullptr) {
+        if (buffer)
+            srcml_give_output_buffer(buffer);
+        buffer = next;
+    }
+    explicit operator bool() const { return buffer != nullptr; }
+    const char* get() const { return reinterpret_cast<const char*>(xmlBufferContent(buffer)); }
+
+private:
+    xmlBuffer* buffer = nullptr;
+};
+
 struct srcml_unit {
 
     /** the archive the unit is created from */
@@ -144,6 +180,9 @@ struct srcml_unit {
 
     /** language decided for the unit */
     int derived_language = SRCML_LANGUAGE_NONE;
+
+    /** expected size of the srcML of the unit, so the output buffer is allocated once, or 0 if unknown */
+    size_t output_size_hint = 0;
 
     /** output buffer to hold streaming creation of unit */
     xmlBuffer* output_buffer = nullptr;
@@ -180,6 +219,14 @@ struct srcml_unit {
 
     int loc = -1;
 
+    /** srcml as parsed, before its start tag is rewritten, from which srcml is created only when it is needed, with
+        the size, the start of the content, whether there is content, and the rewritten start tag */
+    srcml_parsed_buffer parsed_srcml;
+    size_t parsed_size = 0;
+    int parsed_content_begin = 0;
+    bool parsed_has_content = false;
+    std::string parsed_start_tag;
+
     /** error reporting */
     std::string error_string;
     int error_number = 0;
@@ -193,6 +240,9 @@ struct srcml_unit {
  * @retval SRCML_STATUS_INVALID_ARGUMENT
  */
 int srcml_unit_set_hash (struct srcml_unit* unit, const char* hash);
+
+// create the srcml of a parsed unit, when it is first needed
+void srcml_unit_complete(struct srcml_unit* unit);
 
 // helper conversions for std::optional<std::string>
 inline const char* optional_to_c_str(const std::optional<std::string>& s) {
