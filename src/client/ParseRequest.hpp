@@ -30,6 +30,8 @@ struct ParseRequest {
     std::optional<std::string> disk_filename;
     std::optional<std::string> disk_dir;
     std::string parsertest_filename;
+    // the size of the request in the output queue, its source size
+    size_t queuedSize = 0;
     int position = 0;
     int status = 0;
     double runtime = 0;
