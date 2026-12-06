@@ -3363,6 +3363,8 @@ public:
 
     bool skip_ternary = false;
 
+    const int* last_question_line = nullptr;
+
     int current_column = -1;
     int current_line = -1;
     int nxt_token = -1;
@@ -10596,6 +10598,10 @@ perform_ternary_check[] returns [bool is_ternary] {
         is_ternary = false;
 
         last_consumed_guessing_mode = -1;
+
+        // no "?" is left in the input, so there is no ternary, except with line numbers that the line option changes
+        if (last_question_line && !isoption(parser_options, SRCML_OPTION_LINE) && LT(1)->getLine() > *last_question_line)
+            return is_ternary;
 
         // the check from the token buffer, with the same changes to the state as the check
         bool scan_qmark = false;
