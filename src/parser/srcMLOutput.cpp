@@ -780,6 +780,32 @@ void srcMLOutput::startUnit(const char* language, const char* revision,
 }
 
 /**
+ * startUnitElement
+ *
+ * Start the unit element only, without its attributes and namespaces, for a unit whose start tag is written again
+ * when it ends, with the namespaces marked as used as the start tag marks them.
+ */
+void srcMLOutput::startUnitElement() {
+
+    startedOutput = true;
+
+    std::string_view unitprefix = namespaces[SRC].prefix;
+    xmlTextWriterStartElementNS(xout, BAD_CAST (!unitprefix.empty() ? unitprefix.data() : 0), BAD_CAST "unit", 0);
+
+    if (isoption(options, SRCML_OPTION_NAMESPACE_DECL)) {
+        if (isoption(options, SRCML_OPTION_CPP_DECLARED))
+            findNSURI(namespaces, SRCML_CPP_NS_URI)->flags |= NS_USED;
+        if (isoption(options, SRCML_PARSER_OPTION_POSITION))
+            findNSURI(namespaces, SRCML_POSITION_NS_URI)->flags |= NS_USED;
+        if (isoption(options, SRCML_OPTION_DEBUG))
+            findNSURI(namespaces, SRCML_ERROR_NS_URI)->flags |= NS_USED;
+    }
+
+    if (depth == 0)
+        depth = 1;
+}
+
+/**
  * setMacroList
  * @param list the user defined macro list
  *
