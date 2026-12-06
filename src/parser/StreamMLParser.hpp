@@ -1155,7 +1155,12 @@ private:
      */
     inline void pushToken() {
 
-        pushTokenFlush(srcMLParser::LT(1));
+        // don't push any tokens during guessing stage
+        if (srcMLParser::guessing)
+            return;
+
+        // the current token is moved out of the token buffer, which removes it when consumed
+        pushTokenFlush(srcMLParser::tokens->takeLT1());
     }
 
     /**
@@ -1165,7 +1170,12 @@ private:
      */
     inline void pushSkipToken() {
 
-        pushSkipToken(srcMLParser::LT(1));
+        // don't push any tokens during guessing stage
+        if (srcMLParser::guessing)
+            return;
+
+        // the current token is moved out of the token buffer, which removes it when consumed
+        pushSkipToken(srcMLParser::tokens->takeLT1());
     }
 
     ANTLR_ALWAYS_INLINE const antlr::RefToken* sharedElementToken(int type, int category) const {
