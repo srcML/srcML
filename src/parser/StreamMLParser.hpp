@@ -85,13 +85,13 @@ public:
 
             // the outer element of a name has no token, except with positions, which pair the start and end tokens
             if (id == srcMLParser::SONAME && !isoption(options, SRCML_PARSER_OPTION_POSITION)) {
-                output().appendMoved(skip());
+                output().appendMovedFitting(skip());
                 ModeStack::push(id);
                 return;
             }
 
             if (const antlr::RefToken* shared = sharedElementToken(id, STARTTOKEN)) {
-                output().appendMoved(skip());
+                output().appendMovedFitting(skip());
                 output().emplace_back_fitting(*shared);
                 ModeStack::push(id);
                 return;
