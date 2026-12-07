@@ -68,6 +68,18 @@ public:
         ++count;
     }
 
+    // the tokens of other moved to the end, where they fit, as hasRoom() found, so there is no check for growing
+    ANTLR_ALWAYS_INLINE void appendMovedFitting(TokenVector& other) {
+#if defined(__clang__)
+#pragma clang loop vectorize(disable) unroll(disable)
+#endif
+        for (auto& token : other) {
+            ::new (storage + count) antlr::RefToken(std::move(token));
+            ++count;
+        }
+        other.clearReleased();
+    }
+
     ANTLR_ALWAYS_INLINE void appendMoved(TokenVector& other) {
         if (other.empty())
             return;
