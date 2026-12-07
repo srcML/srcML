@@ -3126,6 +3126,10 @@ public:
     // the number of names in the type of a declaration with an attribute macro, found by the syntactic predicate
     int declaration_attribute_type_count = 0;
 
+    // the token positions of the last scan of a ternary check without a "?"
+    size_t ternary_free_start = 0;
+    size_t ternary_free_end = 0;
+
     /*
       parameter_simple_scan
 
@@ -10603,10 +10607,20 @@ perform_ternary_check[] returns [bool is_ternary] {
         if (last_question_line && !isoption(parser_options, SRCML_OPTION_LINE) && LT(1)->getLine() > *last_question_line)
             return is_ternary;
 
+        // a check after the start of a scan without a "?", and before its end, has no "?", since its expression ends
+        // before the end of the scan
+        const size_t position = tokens->position(1);
+        if (position > ternary_free_start && position < ternary_free_end)
+            return is_ternary;
+
         // the check from the token buffer, with the same changes to the state as the check
         bool scan_qmark = false;
         const unsigned int scan_end = ternary_scan(scan_qmark);
         if (scan_end) {
+            if (!scan_qmark) {
+                ternary_free_start = position;
+                ternary_free_end = position + scan_end - 1;
+            }
             if (scan_qmark)
                 is_qmark = true;
             if (!is_qmark && (LA(scan_end) == TERMINATE || LA(scan_end) == LCURLY))
