@@ -882,9 +882,8 @@ public:
       declaration_simple_scan
 
       For declaration_simple, the check from the token buffer, without parsing, that the statement may be a simple
-      declaration. It is not when a name is followed by what cannot follow the first part of a type, e.g., "f(x);" in
-      a function body or "x = 0;", nor in a C++ class body, where it can only be a variable, when a "(", "{", or ":"
-      comes before the ";", "=", or "," after a variable name. Returns true when the check needs the parse.
+      declaration. It is not in a C++ class body, where it can only be a variable, when a "(", "{", or ":" comes
+      before the ";", "=", or "," after a variable name. Returns true when the check needs the parse.
     */
     bool declaration_simple_scan() {
 
@@ -939,33 +938,7 @@ public:
             }
         }
 
-        if (LA(1) != NAME)
-            return true;
-
-        // the token after the name, past what is skipped
-        unsigned int i = 2;
-        while (whitespace_token_set.member((unsigned int) LA(i)) || LA(i) == EOL)
-            ++i;
-
-        switch (LA(i)) {
-        case LPAREN:
-            // a function pointer name after the type, e.g., "int (*f)(void);", is not in a function body
-            return !inTransparentMode(MODE_FUNCTION_BODY);
-
-        case TERMINATE:
-        case COMMA:
-        case EQUAL:
-        case ASSIGNMENT:
-        case OPERATORS:
-        case PERIOD:
-        case TRETURN:
-        case LBRACKET:
-        case COLON:
-            return false;
-
-        default:
-            return true;
-        }
+        return true;
     }
 
     /*
