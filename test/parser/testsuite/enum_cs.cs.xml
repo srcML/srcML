@@ -37,4 +37,20 @@
 }</block></enum>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C#">
+<enum>enum <name>E</name> <block>{ <decl><name>A</name></decl>, <decl><attribute>[<expr><name>X</name></expr>]</attribute> <name>B</name></decl> }</block></enum>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C#">
+<enum>enum <name>E</name> <block>{ <decl><attribute>[<expr><name>X</name></expr>]</attribute> <name>A</name></decl>, <decl><name>B</name></decl> }</block></enum>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C#">
+<enum>enum <name>E</name> <block>{ <decl><name>A</name></decl>, <decl><attribute>[<expr><call><name>X</name><argument_list>(<argument><expr><literal type="number">1</literal></expr></argument>)</argument_list></call></expr>]</attribute> <attribute>[<expr><name>Y</name></expr>]</attribute> <name>B</name> <init>= <expr><literal type="number">1</literal></expr></init></decl>, <decl><name>C</name></decl> }</block></enum>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C#">
+<enum>enum <name>E</name> <block>{ <decl><attribute>[<target>return</target>: <expr><name>X</name></expr>]</attribute> <name>A</name></decl> }</block></enum>
+</unit>
+
 </unit>
