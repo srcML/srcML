@@ -130,6 +130,9 @@ public:
     // if consume() output any source
     bool consumed() const { return isConsumed; }
 
+    // the output could not be written, e.g., past the size limit of the output buffer
+    bool failed() const { return outputFailed; }
+
     // lines of code of the source output by consume(), with XML end-of-line normalization
     int getLOC() const { return srcNewlines + (srcPartialLine ? 1 : 0); }
 
@@ -386,6 +389,10 @@ private:
 
     // size of the blocks of output written to the output buffer
     static constexpr size_t OUTPUT_BLOCK_SIZE = 64 * 1024;
+
+    // the output could not be written, so the rest of the output is discarded
+    bool outputFailed = false;
+    ANTLR_NOINLINE bool failOutput();
 
     // text writer may have a start tag (e.g., unit) not yet closed with '>'
     bool writerPending = false;

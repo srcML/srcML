@@ -116,7 +116,11 @@ void srcml_consume(int thread_pool_id, std::shared_ptr<ParseRequest> prequest, W
         exit(1);
     }
     if (prequest->status != SRCML_STATUS_OK) {
-        prequest->errormsg = "srcml: Unable to open file " + original_filename;
+        // the srcML of the file could not be output, e.g., past the size limit of the output buffer
+        if (prequest->status == SRCML_STATUS_ERROR)
+            prequest->errormsg = "srcml: Unable to output the srcML of " + original_filename;
+        else
+            prequest->errormsg = "srcml: Unable to open file " + original_filename;
         prequest->unit.reset();
         write_queue->schedule(std::move(prequest));
         return;
