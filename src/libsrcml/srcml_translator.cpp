@@ -40,6 +40,11 @@
 #include <TokenLookbackJavaScript.hpp>
 #include <TrailingHTMLCommentJavaScript.hpp>
 
+antlr::RefToken antlr::directNextToken(antlr::TokenStream* stream) {
+
+    return static_cast<FastKeywordLexer*>(stream)->FastKeywordLexer::nextToken();
+}
+
 using namespace ::std::literals::string_view_literals;
 
 /**
@@ -148,6 +153,7 @@ void srcml_translator::translate(UTF8CharBuffer* parser_input) {
         selector.addInputStream(&lexer, "main");
         selector.addInputStream(&textlexer, "text");
         selector.select(&lexer);
+        selector.setDirect(&lexer);
 
         if (getLanguage() == LANGUAGE_JAVASCRIPT) {
             // records last non-skip token
