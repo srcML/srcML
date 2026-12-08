@@ -1288,7 +1288,7 @@ ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken*
             }
             out = copyTag(out, start.data(), start.size());
             *out++ = '>';
-            out = copyRaw(out, text.data(), text.size());
+            out = copyText(out, text.data(), text.size());
             out = copyTag(out, name.end.data(), name.end.size());
             open = false;
             partialLine = true;
@@ -1316,7 +1316,7 @@ ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken*
                 out = copyTag(out, expression.closedStart.data(), expression.closedStart.size());
             out = copyTag(out, inner.closedStart.data(), inner.closedStart.size());
             *out++ = '>';
-            out = copyRaw(out, text.data(), text.size());
+            out = copyText(out, text.data(), text.size());
             out = copyTag(out, inner.end.data(), inner.end.size());
             out = copyTag(out, expression.end.data(), expression.end.size());
             if (hasArgument)
@@ -1363,7 +1363,7 @@ ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken*
                 open = false;
             }
             if (!special) {
-                out = copyRaw(out, text.data(), text.size());
+                out = copyText(out, text.data(), text.size());
             } else {
                 for (const char c : text) {
                     if (c == '<') {
@@ -1411,7 +1411,7 @@ ANTLR_ALWAYS_INLINE antlr::RefToken* srcMLOutput::outputFastRun(antlr::RefToken*
                 partialLine = true;
             }
             lastCR = false;
-            out = copyRaw(out, text.data(), text.size());
+            out = copyText(out, text.data(), text.size());
 
         } else {
             break;
