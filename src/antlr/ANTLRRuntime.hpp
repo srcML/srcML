@@ -145,6 +145,9 @@ typedef TokenRefCount<Token> RefToken;
 // token text, kept in the token when short, as most token text is
 class TokenString {
 public:
+	// bytes that can be read from the start of the text of any token, so short text is copied in fixed sizes
+	static constexpr size_t READABLE = 32;
+
 	TokenString() { buffer[0] = '\0'; }
 	TokenString(std::string_view s) : TokenString() { assign(s.data(), s.size()); }
 	TokenString(const TokenString&) = delete;
@@ -302,6 +305,8 @@ private:
 	uint32_t count = 0;
 	uint32_t capacity = sizeof(buffer) - 1;
 	char buffer[32];
+
+	static_assert(sizeof(buffer) >= READABLE && MIN_HEAP >= READABLE, "token text is readable for READABLE bytes");
 };
 
 class Token {
@@ -865,8 +870,14 @@ public:
 	const unsigned char* data() const { return queue.data() + markerOffset; }
 
 	// the characters from LT(1) in the source of the unit, when the source is kept for as long as the tokens and its
-	// characters are the characters of the queue, or null
-	const unsigned char* sourceText() const { return source ? source + queue.position(markerOffset) : nullptr; }
+	// characters are the characters of the queue, or null, also near the end of the source, as token text is readable
+	// for TokenString::READABLE bytes
+	const unsigned char* sourceText() const {
+		if (!source)
+			return nullptr;
+		const unsigned char* text = source + queue.position(markerOffset);
+		return static_cast<size_t>(sourceEnd - text) >= TokenString::READABLE ? text : nullptr;
+	}
 	void consume(unsigned int count) {
 		if (nMarkers > 0)
 			markerOffset += count;
@@ -920,6 +931,7 @@ protected:
 	// the source of the unit for the characters of the queue, as the character at position p of all the characters the
 	// queue has had is source[p], or null
 	const unsigned char* source = nullptr;
+	const unsigned char* sourceEnd = nullptr;
 	CircularQueue<unsigned char> queue;
 
 	// the number of ends of the input appended to the end of the queue, which are after all the characters, so once

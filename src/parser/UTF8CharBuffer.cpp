@@ -778,8 +778,10 @@ void UTF8CharBuffer::fill(unsigned int amount) {
             if (!sourceChecked) {
                 sourceChecked = true;
                 if (memory && trivial && pos >= queued && queue.entries() == queued
-                    && std::memcmp(queue.data(), data + pos - queued, queued) == 0)
+                    && std::memcmp(queue.data(), data + pos - queued, queued) == 0) {
                     source = data + pos - queued;
+                    sourceEnd = data + rawSize();
+                }
             } else if (source && source + queued != data + pos) {
                 source = nullptr;
             }
