@@ -229,6 +229,18 @@ private:
         return out + size;
     }
 
+    // copy the text of a token to the output buffer, which has room for it and the padding of a tag, and the position
+    // after the text, in a fixed size, since the size changes from token to token
+    ANTLR_ALWAYS_INLINE static char* copyText(char* out, const char* s, size_t size) {
+
+        static_assert(antlr::TokenString::READABLE == TAG_PADDING, "token text is copied in the padding of a tag");
+        memcpy(out, s, TAG_PADDING);
+        if (size > TAG_PADDING)
+            memcpy(out + TAG_PADDING, s + TAG_PADDING, size - TAG_PADDING);
+
+        return out + size;
+    }
+
     // output raw characters, buffered, inline since most pieces are a few characters
     ANTLR_ALWAYS_INLINE void outputRaw(const char* s, size_t size) {
         if (size > static_cast<size_t>(outend - outptr) && outputRawFull(s, size))
