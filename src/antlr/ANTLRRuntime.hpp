@@ -777,48 +777,60 @@ public:
 			SpareStorage<T>::take(storage, 2 * OFFSET_MAX_RESIZE);
 		else
 			SpareStorage<T>::take(storage, 0);
+		storage.resize(SLACK);
 	}
 	~CircularQueue() {
 		SpareStorage<T>::give(storage);
 	}
 
 	void clear() {
-		m_base += storage.size();
+		m_base += stored();
 		m_offset = 0;
-		storage.clear();
+		storage.resize(SLACK);
 	}
 	const T& elementAt(size_t idx) const { return storage[idx + m_offset]; }
 	size_t position(size_t idx) const { return m_base + m_offset + idx; }
 	T& elementAt(size_t idx) { return storage[idx + m_offset]; }
 	const T* data() const { return storage.data() + m_offset; }
 	T* data() { return storage.data() + m_offset; }
-	T& back() { return storage.back(); }
+	T& back() { return storage[stored() - 1]; }
 	// the characters are cleared once all are removed, but the tokens, which are mostly moved out, are removed with
 	// the compaction before an append, so they are not destroyed one at a time
 	void removeFirst() {
-		if (++m_offset == storage.size() && std::is_same<T, unsigned char>::value)
+		if (++m_offset == stored() && std::is_same<T, unsigned char>::value)
 			clear();
 	}
 	void removeItems(size_t nb) {
 		if (nb > entries())
 			nb = entries();
 		m_offset += nb;
-		if (m_offset == storage.size() && std::is_same<T, unsigned char>::value)
+		if (m_offset == stored() && std::is_same<T, unsigned char>::value)
 			clear();
 	}
 	// Capture the value before compaction, including when it refers to this queue.
 	void append(T t) {
 		compactForAppend();
-		reserveFor(1);
-		storage.push_back(std::move(t));
+		if constexpr (SLACK > 0) {
+			storage[stored()] = t;
+			storage.push_back(0);
+		} else {
+			storage.push_back(std::move(t));
+		}
 	}
 	template <class It>
 	void append(It first, It last) {
 		compactForAppend();
-		reserveFor(static_cast<size_t>(std::distance(first, last)));
-		storage.insert(storage.end(), first, last);
+		if constexpr (SLACK > 0) {
+			// the first characters go in the room past the characters, and the room is added after the rest
+			const size_t room = std::min(static_cast<size_t>(std::distance(first, last)), SLACK);
+			std::copy_n(first, room, storage.end() - SLACK);
+			storage.insert(storage.end(), std::next(first, room), last);
+			storage.resize(storage.size() + room);
+		} else {
+			storage.insert(storage.end(), first, last);
+		}
 	}
-	size_t entries() const { return storage.size() - m_offset; }
+	size_t entries() const { return stored() - m_offset; }
 
 private:
 	// Do not move a live tail while consuming it; compact only when adding more data.
@@ -829,12 +841,11 @@ private:
 			m_offset = 0;
 		}
 	}
-	// room past the characters, so a fixed-size read of token text that starts in them stays in the storage
+	// room past the characters, in the size of the storage, so a fixed-size read of token text that starts in them
+	// stays in the storage, also for AddressSanitizer
 	static constexpr size_t SLACK = std::is_same<T, unsigned char>::value ? 32 : 0;
-	void reserveFor(size_t n) {
-		if (SLACK && storage.size() + n + SLACK > storage.capacity())
-			storage.reserve(std::max(2 * storage.capacity(), storage.size() + n + SLACK));
-	}
+	// the number of elements in the storage, without the room past them
+	size_t stored() const { return storage.size() - SLACK; }
 	// the tokens compact sooner than the characters, so their storage stays small
 	static const size_t OFFSET_MAX_RESIZE = std::is_same<T, unsigned char>::value ? 5000 : 512;
 	std::vector<T> storage;
