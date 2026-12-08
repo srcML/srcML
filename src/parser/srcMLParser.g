@@ -2141,6 +2141,10 @@ public:
                 )
                     kind = VARIABLE;
 
+                // in an enum, annotations then a name are an enum constant, e.g., "@X A," not a variable of type "A"
+                if (kind == VARIABLE && nonattributes == 0 && inMode(MODE_ENUM) && inMode(MODE_LIST))
+                    kind = NONE;
+
                 bool constructor = !destructor
                     && type_count == specifiers + attributes
                     && (inPrevMode(MODE_CLASS) || specifiers > 0);
@@ -23901,6 +23905,12 @@ enum_short_variable_declaration[] { ENTRY_DEBUG } :
             // start the declaration statement
             startElement(SDECLARATION);
         }
+
+        // annotations of a Java enum constant are part of its declaration
+        (options { greedy = true; } :
+            { inLanguage(LANGUAGE_JAVA) }?
+            annotation
+        )*
 
         variable_declaration_nameinit
 ;
