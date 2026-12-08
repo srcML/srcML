@@ -2462,6 +2462,10 @@ public:
                 )
                     kind = VARIABLE;
 
+                // in an enum, attributes then a name are an enum member, e.g., "[X] A," not a variable of type "A"
+                if (kind == VARIABLE && nonattributes == 0 && inMode(MODE_ENUM) && inMode(MODE_LIST))
+                    kind = NONE;
+
                 bool constructor = !isoperator
                     && !ismain
                     && !destructor
@@ -23906,10 +23910,13 @@ enum_short_variable_declaration[] { ENTRY_DEBUG } :
             startElement(SDECLARATION);
         }
 
-        // annotations of a Java enum constant are part of its declaration
+        // annotations of a Java enum constant and attributes of a C# enum member are part of its declaration
         (options { greedy = true; } :
             { inLanguage(LANGUAGE_JAVA) }?
-            annotation
+            annotation |
+
+            { inLanguage(LANGUAGE_CSHARP) && LA(1) == LBRACKET }?
+            attribute_csharp
         )*
 
         variable_declaration_nameinit
