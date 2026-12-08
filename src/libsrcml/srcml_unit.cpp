@@ -805,6 +805,16 @@ static int srcml_unit_parse_internal(struct srcml_unit* unit, const char* filena
     // parse the input
     unit->unit_translator->translate(input);
 
+    // the srcML could not be written, e.g., past the size limit of the output buffer, so there is no unit
+    if (unit->unit_translator->out.failed()) {
+        unit->unit_translator->close();
+        delete unit->unit_translator;
+        unit->unit_translator = nullptr;
+        xmlBufferFree(unit->output_buffer);
+        unit->output_buffer = nullptr;
+        return SRCML_STATUS_ERROR;
+    }
+
     // namespaces were updated during translation, may now include
     // namespaces that were optional
     unit->namespaces = unit->unit_translator->out.getNamespaces();

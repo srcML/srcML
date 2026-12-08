@@ -401,6 +401,10 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
                     token->releaseInline();
                     ++token;
                 }
+
+                // the rest of the input is not parsed when the output cannot be written
+                if (outputFailed)
+                    break;
             }
         } catch (...) {
             const auto& buffer = input->getOutputBuffer();
@@ -426,6 +430,10 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
                         break;
                     }
                 }
+
+                // the rest of the input is not parsed when the output cannot be written
+                if (outputFailed)
+                    break;
             }
         } catch (...) {
             const auto& buffer = input->getOutputBuffer();
@@ -438,7 +446,7 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
         }
     }
 
-    while (!ended) {
+    while (!ended && !outputFailed) {
         try {
             const antlr::RefToken& token = input->nextToken();
 
@@ -475,6 +483,12 @@ void srcMLOutput::consume(const char* language, const char* revision, const char
  */
 void srcMLOutput::flushOutput() {
 
+    // after a failure, the output is discarded
+    if (outputFailed) {
+        outptr = outbase;
+        return;
+    }
+
     const size_t outsize = static_cast<size_t>(outptr - outbase);
     if (directBuffer) {
         directBuffer->use += static_cast<unsigned int>(outsize);
@@ -501,23 +515,62 @@ void srcMLOutput::writeOutput(const char* s, size_t size) {
         return;
     }
 
-    xmlOutputBufferWrite(output_buffer, (int) size, s);
+    if (xmlOutputBufferWrite(output_buffer, (int) size, s) < 0)
+        failOutput();
+}
+
+/**
+ * failOutput
+ *
+ * The output could not be written, e.g., past the size limit of the output buffer, so the rest of the output is
+ * discarded, and the output buffer is marked with the error, so libxml2 writes nothing more to it.
+ */
+bool srcMLOutput::failOutput() {
+
+    outputFailed = true;
+    if (output_buffer && !output_buffer->error)
+        output_buffer->error = XML_ERR_NO_MEMORY;
+
+    // the rest of the output is discarded in a block of its own
+    directBuffer = nullptr;
+    if (!outbuf)
+        outbuf.reset(new char[OUTPUT_BLOCK_SIZE]);
+    outbase = outptr = outbuf.get();
+    outend = outbase + OUTPUT_BLOCK_SIZE;
+
+    return true;
 }
 
 bool srcMLOutput::outputRawFull(const char* s, size_t size) {
 
     flushOutput();
 
+    // after a failure, the output is discarded
+    if (outputFailed)
+        return true;
+
     if (directBuffer) {
         xmlOutputBufferFlush(output_buffer);
-        if (directBuffer->size - directBuffer->use <= size + OUTPUT_BLOCK_SIZE)
-            xmlBufferGrow(directBuffer, static_cast<unsigned int>(std::max<size_t>(size + OUTPUT_BLOCK_SIZE, directBuffer->use)));
+
+        // an xmlBuffer cannot grow past INT_MAX, so it is not asked to
+        const size_t needed = size + OUTPUT_BLOCK_SIZE;
+        if (directBuffer->size - directBuffer->use <= needed) {
+            constexpr size_t limit = INT_MAX - OUTPUT_BLOCK_SIZE;
+            if (directBuffer->use + needed > limit)
+                return failOutput();
+
+            const size_t grow = std::min(std::max<size_t>(needed, directBuffer->use), limit - directBuffer->use);
+            if (xmlBufferGrow(directBuffer, static_cast<unsigned int>(grow)) < 0)
+                return failOutput();
+        }
+
         outbase = outptr = reinterpret_cast<char*>(directBuffer->content) + directBuffer->use;
         outend = reinterpret_cast<char*>(directBuffer->content) + directBuffer->size - 1;
 
         if (size > static_cast<size_t>(outend - outptr)) {
             outbase = outptr = outend = nullptr;
-            xmlBufferAdd(directBuffer, BAD_CAST s, static_cast<int>(size));
+            if (xmlBufferAdd(directBuffer, BAD_CAST s, static_cast<int>(size)) != 0)
+                return failOutput();
             output_buffer->written += (int) size;
             return true;
         }
