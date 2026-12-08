@@ -19455,7 +19455,7 @@ generic_selection_association_default[] { SingleElement element(this); ENTRY_DEB
 
   Handles expression statement preprocessing.
 */
-expression_statement_process[] { ENTRY_DEBUG } :
+expression_statement_process[bool pause = false] { ENTRY_DEBUG } :
         {
             bool inenumclass = (inLanguage(LANGUAGE_JAVA_FAMILY) && inTransparentMode(MODE_ENUM) && inMode(MODE_CLASS));
             bool injsclass = (inLanguage(LANGUAGE_JAVASCRIPT) && perform_top_level_class_check_js());
@@ -19472,6 +19472,10 @@ expression_statement_process[] { ENTRY_DEBUG } :
             else if (!inenumclass) {
                 startElement(SEXPRESSION_STATEMENT);
             }
+
+            // pause on the started element, and in a Java enum class there is none
+            if (pause && (injsclass || !inenumclass))
+                pauseStream();
         }
 ;
 
@@ -19481,11 +19485,7 @@ expression_statement_process[] { ENTRY_DEBUG } :
   Handles an expression statement.
 */
 expression_statement[CALL_TYPE type = NOCALL, int call_count = 1] { ENTRY_DEBUG } :
-        expression_statement_process
-
-        {
-            pauseStream();
-        }
+        expression_statement_process[true]
 
         expression[type, call_count]
 ;
