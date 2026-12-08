@@ -1483,6 +1483,9 @@ inline void CharScanner::failNoViable() {
 
 /* Parser */
 
+// the next token of the stream that the selector calls directly, defined with the lexer of that stream
+RefToken directNextToken(TokenStream* stream);
+
 class TokenStreamSelector;
 
 class alignas(128) TokenBuffer {
@@ -1819,6 +1822,8 @@ protected:
 		return nullptr;
 	}
 
+	TokenStream* direct = nullptr;
+
 public:
 	TokenStreamSelector() : input(0) {}
 	~TokenStreamSelector() {}
@@ -1840,9 +1845,13 @@ public:
 			return named->stream;
 		throw std::string("TokenStream ") + sname + " not found";
 	}
+	// the stream whose tokens are from a direct call instead of the virtual call
+	void setDirect(TokenStream* stream) { direct = stream; }
 	RefToken nextToken() {
 		for (;;) {
 			try {
+				if (input == direct)
+					return directNextToken(input);
 				return input->nextToken();
 			} catch (TokenStreamRetryException&) {
 			}
