@@ -23,7 +23,7 @@ class ParseQueue {
 public:
 
     ParseQueue(int max_threads, WriteQueue* write_queue)
-        : pool(max_threads), wqueue(write_queue) {}
+        : maxThreads(max_threads), wqueue(write_queue) {}
 
     inline void schedule(std::shared_ptr<ParseRequest> pvalue) {
 
@@ -49,6 +49,10 @@ public:
             ++pending;
             pendingBytes += size;
         }
+
+        // a parse thread is started only when there is none free for the request
+        if (pool.n_idle() == 0 && pool.size() < maxThreads)
+            pool.resize(pool.size() + 1);
 
         pool.push([this, size](int id, std::shared_ptr<ParseRequest> request, WriteQueue* queue) {
             srcml_consume(id, request, queue);
@@ -92,6 +96,7 @@ private:
     std::condition_variable space;
 
     ctpl::thread_pool pool;
+    int maxThreads = 0;
     WriteQueue* wqueue = nullptr;
     std::atomic<int> counter = 0;
 };
