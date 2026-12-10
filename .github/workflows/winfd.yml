@@ -1,0 +1,39 @@
+name: Windows archive_read_open_fd probe
+on:
+  push:
+    branches: [windows-fd-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        libarchive: [v3.6.2, v3.8.1, v3.8.11, master]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 -b ${{ matrix.libarchive }} https://github.com/libarchive/libarchive.git la-src
+      - run: cmake -B build -DLIBARCHIVE_DIR="$($PWD.Path -replace '\\','/')/la-src" -DCMAKE_POLICY_VERSION_MINIMUM="3.5"
+      - run: cmake --build build --config Release --target probe
+      - run: build\Release\probe.exe
+        timeout-minutes: 3
+  srcml:
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [v1.1.0, v1.2.0]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run released srcml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ${{ matrix.release }} -R srcML/srcML -D dl -p "*windows-x86_64.zip"
+          Expand-Archive (Get-ChildItem dl\*.zip).FullName -DestinationPath unz
+          $exe = (Get-ChildItem unz -Recurse -Filter srcml.exe | Select-Object -First 1).FullName
+          & $exe --version
+          python srcml_test.py $exe
