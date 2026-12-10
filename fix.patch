@@ -1,0 +1,273 @@
+diff --git a/src/client/create_src.cpp b/src/client/create_src.cpp
+index adcd52132..67b3fda7d 100644
+--- a/src/client/create_src.cpp
++++ b/src/client/create_src.cpp
+@@ -149,13 +149,11 @@ static std::unique_ptr<srcml_archive> srcml_read_open_internal(const srcml_input
+     srcml_input_src curinput = input_source;
+ 
+     // urls
+-    bool isCurl = false;
+     if (curinput.protocol != "file" && curl_supported(curinput.protocol)) {
+         srcml_input_src uninput = curinput;
+         if (!input_curl(uninput))
+             return 0;
+ 
+-        isCurl = true;
+         curinput.fd = *uninput.fd;
+     }
+ 
+@@ -163,33 +161,12 @@ static std::unique_ptr<srcml_archive> srcml_read_open_internal(const srcml_input
+     if (!curinput.compressions.empty() && curinput.archives.empty()) {
+         srcml_input_src uninput = curinput;
+ 
+-#if true //WIN32
+-        // In Windows, the archive_read_open_fd() does not seem to work. The input is read as an empty archive,
+-        // or cut short. 
+-        // So for Windows, convert to a FILE*. Note sure when to close the FILE*
+-        if (isCurl) {
+-            uninput.fileptr = fdopen(*(uninput.fd), "r");
+-            uninput.fd = std::nullopt;
+-        }
+-#endif
+-
+         input_file(uninput);
+         curinput.fd = *uninput.fd;
+     }
+ 
+     // archives (and possibly compressions)
+     else if (!curinput.archives.empty()) {
+-
+-#if true //WIN32
+-        if (isCurl) {
+-            // In Windows, the archive_read_open_fd() does not seem to work. The input is read as an empty archive,
+-            // or cut short. 
+-            // So for Windows, convert to a FILE*. Note sure when to close the FILE*
+-            curinput.fileptr = fdopen(*(curinput.fd), "r");
+-            curinput.fd = std::nullopt;
+-        }
+-#endif
+-
+         curinput.fd = input_archive(curinput);
+     }
+ 
+diff --git a/src/client/create_srcml.cpp b/src/client/create_srcml.cpp
+index d0a442330..d2f42a0ca 100644
+--- a/src/client/create_srcml.cpp
++++ b/src/client/create_srcml.cpp
+@@ -53,14 +53,6 @@ int srcml_handler_dispatch(ParseQueue& queue,
+         // may have some compressions/archives
+         if (!uninput.compressions.empty() || !uninput.archives.empty()) {
+ 
+-#if WIN32
+-            // In Windows, the archive_read_open_fd() does not seem to work. The input is read as an empty archive,
+-            // or cut short. 
+-            // So for Windows, convert to a FILE*. Note sure when to close the FILE*
+-            uninput.fileptr = fdopen(*(uninput.fd), "r");
+-            uninput.fd = std::nullopt;
+-#endif
+-
+             uninput.fd = input_archive(uninput);
+         }
+ 
+diff --git a/src/client/decompress_srcml.cpp b/src/client/decompress_srcml.cpp
+index 41367c298..cde568889 100644
+--- a/src/client/decompress_srcml.cpp
++++ b/src/client/decompress_srcml.cpp
+@@ -60,7 +60,7 @@ void decompress_srcml(const srcml_request_t& /* srcml_request */,
+ 
+     if (contains<int>(input_sources[0])) {
+ 
+-        status = archive_read_open_fd(libarchive_srcml.get(), input_sources[0], buffer_size);
++        status = libarchive_read_open_fd(libarchive_srcml.get(), input_sources[0]);
+ 
+     } else if (curl_supported_file(input_sources[0].protocol)) {
+ 
+@@ -69,15 +69,7 @@ void decompress_srcml(const srcml_request_t& /* srcml_request */,
+         if (!input_curl(uninput))
+             exit(1);
+ 
+-#if WIN32
+-        // In Windows, the archive_read_open_fd() does not seem to work. The input is read as an empty archive,
+-        // or cut short. 
+-        // So for Windwos, convert to a FILE*. Note sure when to close the FILE*
+-        FILE* f = fdopen(*(uninput.fd), "r");
+-        status = archive_read_open_FILE(libarchive_srcml.get(), f);
+-#else
+-        status = archive_read_open_fd(libarchive_srcml.get(), *(uninput.fd), buffer_size);
+-#endif
++        status = libarchive_read_open_fd(libarchive_srcml.get(), *(uninput.fd));
+ 
+     } else {
+ 
+diff --git a/src/client/libarchive_utilities.cpp b/src/client/libarchive_utilities.cpp
+new file mode 100644
+index 000000000..3fff6dacd
+--- /dev/null
++++ b/src/client/libarchive_utilities.cpp
+@@ -0,0 +1,90 @@
++// SPDX-License-Identifier: GPL-3.0-only
++/**
++ * @file libarchive_utilities.cpp
++ *
++ * @copyright Copyright (C) 2026 srcML, LLC. (www.srcML.org)
++ *
++ * This file is part of the srcml command-line client.
++ */
++
++#include <libarchive_utilities.hpp>
++
++#include <array>
++#include <cerrno>
++#include <sys/stat.h>
++#include <sys/types.h>
++
++#ifdef _WIN32
++#include <fcntl.h>
++#include <io.h>
++#else
++#include <unistd.h>
++#endif
++
++namespace {
++
++    const size_t BUFFER_SIZE = 16384;
++
++    struct FileDescriptorInput {
++        int fd;
++        std::array<char, BUFFER_SIZE> buffer;
++    };
++
++    bool is_regular_file(int fd) {
++#ifdef _WIN32
++        struct _stat64 s;
++        return _fstat64(fd, &s) == 0 && (s.st_mode & _S_IFMT) == _S_IFREG;
++#else
++        struct stat s;
++        return fstat(fd, &s) == 0 && S_ISREG(s.st_mode);
++#endif
++    }
++}
++
++extern "C" {
++    static la_ssize_t fd_read_callback(archive* ar, void* context, const void** buffer) {
++
++        auto input = static_cast<FileDescriptorInput*>(context);
++        *buffer = input->buffer.data();
++
++        while (true) {
++#ifdef _WIN32
++            auto size = _read(input->fd, input->buffer.data(), static_cast<unsigned int>(input->buffer.size()));
++#else
++            auto size = read(input->fd, input->buffer.data(), input->buffer.size());
++#endif
++            if (size >= 0)
++                return size;
++
++            if (errno != EINTR) {
++                archive_set_error(ar, errno, "Error reading fd %d", input->fd);
++                return -1;
++            }
++        }
++    }
++
++    static int fd_close_callback(archive*, void* context) {
++
++        delete static_cast<FileDescriptorInput*>(context);
++
++        return ARCHIVE_OK;
++    }
++}
++
++/*
++    Open the archive on a file descriptor, which may be a pipe
++
++    On Windows, a seek on a pipe reports success, so when libarchive seeks while detecting the format
++    it loses the data already read. Use our own read callback with no seek, except for regular files.
++*/
++int libarchive_read_open_fd(archive* ar, int fd) {
++
++    if (is_regular_file(fd))
++        return archive_read_open_fd(ar, fd, BUFFER_SIZE);
++
++#ifdef _WIN32
++    _setmode(fd, _O_BINARY);
++#endif
++
++    return archive_read_open(ar, new FileDescriptorInput{ fd, {} }, nullptr, fd_read_callback, fd_close_callback);
++}
+diff --git a/src/client/libarchive_utilities.hpp b/src/client/libarchive_utilities.hpp
+index aa020438b..844cfd99f 100644
+--- a/src/client/libarchive_utilities.hpp
++++ b/src/client/libarchive_utilities.hpp
+@@ -33,4 +33,7 @@ namespace std {
+     };
+ }
+ 
++// open the archive on a file descriptor, which may be a pipe
++int libarchive_read_open_fd(archive* ar, int fd);
++
+ #endif
+diff --git a/src/client/src_input_libarchive.cpp b/src/client/src_input_libarchive.cpp
+index 8164753cb..81532e5bf 100644
+--- a/src/client/src_input_libarchive.cpp
++++ b/src/client/src_input_libarchive.cpp
+@@ -134,7 +134,7 @@ archive* libarchive_input_file(const srcml_input_src& input_file) {
+ 
+     } else if (contains<int>(input_file)) {
+ 
+-        status = archive_read_open_fd(arch.get(), input_file, buffer_size);
++        status = libarchive_read_open_fd(arch.get(), input_file);
+ 
+     } else if (contains<FILE*>(input_file)) {
+ 
+@@ -148,15 +148,7 @@ archive* libarchive_input_file(const srcml_input_src& input_file) {
+             return 0;
+         }
+ 
+-#if WIN32
+-        // In Windows, the archive_read_open_fd() does not seem to work. The input is read as an empty archive,
+-        // or cut short. 
+-        // So for Windwos, convert to a FILE*. Note sure when to close the FILE*
+-        FILE* f = fdopen(*(uninput.fd), "r");
+-        status = archive_read_open_FILE(arch.get(), f);
+-#else
+-        status = archive_read_open_fd(arch.get(), *(uninput.fd), buffer_size);
+-#endif
++        status = libarchive_read_open_fd(arch.get(), *(uninput.fd));
+ 
+     } else {
+ 
+diff --git a/src/client/stdin_libarchive.cpp b/src/client/stdin_libarchive.cpp
+index 347176130..6758e3b72 100644
+--- a/src/client/stdin_libarchive.cpp
++++ b/src/client/stdin_libarchive.cpp
+@@ -51,15 +51,7 @@ void open_stdin_libarchive(srcml_input_src& input_source) {
+         status = archive_read_open_FILE(stdinArchive.get(), input_source);
+     } else if (contains<int>(input_source)) {
+ 
+-#if WIN32
+-        // In Windows, the archive_read_open_fd() does not seem to work. The input is read as an empty archive,
+-        // or cut short.
+-        // So for Windwos, convert to a FILE*. Note sure when to close the FILE*
+-        FILE* f = fdopen(input_source, "r");
+-        status = archive_read_open_FILE(stdinArchive.get(), f);
+-#else
+-        status = archive_read_open_fd(stdinArchive.get(), input_source, buffer_size);
+-#endif
++        status = libarchive_read_open_fd(stdinArchive.get(), input_source);
+     } else {
+ 
+         status = archive_read_open_filename(stdinArchive.get(), input_source.resource.data(), buffer_size);
+diff --git a/src/client/unarchive_srcml.cpp b/src/client/unarchive_srcml.cpp
+index af5528480..513ac5903 100644
+--- a/src/client/unarchive_srcml.cpp
++++ b/src/client/unarchive_srcml.cpp
+@@ -54,7 +54,7 @@ void unarchive_srcml(const srcml_request_t& /* srcml_request */,
+             status = archive_read_open_FILE(libarchive_srcml.get(), input_sources[0]);
+         } else if (contains<int>(input_sources[0])) {
+ 
+-            status = archive_read_open_fd(libarchive_srcml.get(), input_sources[0], buffer_size);
++            status = libarchive_read_open_fd(libarchive_srcml.get(), input_sources[0]);
+         } else {
+ 
+             status = archive_read_open_filename(libarchive_srcml.get(), input_sources[0].resource.data(), buffer_size);

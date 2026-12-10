@@ -4,36 +4,40 @@ on:
     branches: [windows-fd-probe]
 permissions:
   contents: read
+  packages: read
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        libarchive: [v3.6.2, v3.8.1, v3.8.11, master]
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: git clone --depth 1 -b ${{ matrix.libarchive }} https://github.com/libarchive/libarchive.git la-src
-      - run: cmake -B build -DLIBARCHIVE_DIR="$($PWD.Path -replace '\\','/')/la-src" -DCMAKE_POLICY_VERSION_MINIMUM="3.5"
-      - run: cmake --build build --config Release --target probe
-      - run: build\Release\probe.exe
-        timeout-minutes: 3
   srcml:
+    name: srcml ${{ matrix.source }}
     strategy:
       fail-fast: false
       matrix:
-        release: [v1.1.0, v1.2.0]
+        source: [before, after]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - name: Run released srcml
-        env:
-          GH_TOKEN: ${{ github.token }}
+        with:
+          ref: adbcf1da388e3d3eb6a7ee4052ddb77e8a494b9d
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - name: Apply fix
+        if: matrix.source == 'after'
+        run: git apply -v probe/fix.patch
+      - uses: lukka/get-cmake@latest
+      - uses: ./.github/actions/vcpkg
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: mkdir build
+      - uses: lukka/run-cmake@v10
+        with:
+          configurePreset: ci-msvc
+      - run: cmake --build build --config Release --target srcml
+      - name: Test
         run: |
-          gh release download ${{ matrix.release }} -R srcML/srcML -D dl -p "*windows-x86_64.zip"
-          Expand-Archive (Get-ChildItem dl\*.zip).FullName -DestinationPath unz
-          $exe = (Get-ChildItem unz -Recurse -Filter srcml.exe | Select-Object -First 1).FullName
+          $exe = (Get-ChildItem build -Recurse -Filter srcml.exe | Select-Object -First 1).FullName
+          $dirs = Get-ChildItem build -Recurse -Filter *.dll | ForEach-Object DirectoryName | Sort-Object -Unique
+          $env:PATH = ($dirs -join ";") + ";" + $env:PATH
           & $exe --version
-          python srcml_test.py $exe
+          python probe/srcml_test.py $exe
