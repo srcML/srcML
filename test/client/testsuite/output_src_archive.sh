@@ -219,3 +219,54 @@ rmfile ab
 srcml --output-src sub/a.cpp.xml sub/b.cpp.xml --print0 > ab
 check_file ab expected_output
 rmfile ab
+
+# srcml --> src : output to a source archive
+define filelist <<- 'STDOUT'
+	a.cpp
+	b.cpp
+STDOUT
+
+defineXML srcmlab <<- 'STDOUT'
+	<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+	<unit xmlns="http://www.srcML.org/srcML/src" revision="REVISION">
+
+	<unit revision="REVISION" language="C++" filename="a.cpp" hash="aa2a72b26cf958d8718a2e9bc6b84679a81d54cb"><expr_stmt><expr><name>a</name></expr>;</expr_stmt>
+	</unit>
+
+	<unit revision="REVISION" language="C++" filename="b.cpp" hash="520b48acbdb61e411641fd94359a82686d5591eb"><expr_stmt><expr><name>b</name></expr>;</expr_stmt>
+	</unit>
+
+	</unit>
+STDOUT
+
+createfile sub/ab.xml "$srcmlab"
+
+srcml sub/ab.xml -o sub/ab.tar && tar -tf sub/ab.tar
+check "$filelist"
+
+srcml sub/ab.xml -o sub/ab.tar && tar -xOf sub/ab.tar
+check "$srcab"
+
+srcml sub/ab.xml -o sub/ab.tar.gz && tar -tzf sub/ab.tar.gz
+check "$filelist"
+
+srcml sub/ab.xml -o sub/ab.tar.gz && tar -xzOf sub/ab.tar.gz
+check "$srcab"
+
+srcml sub/ab.xml -o sub/ab.tgz && tar -tzf sub/ab.tgz
+check "$filelist"
+
+srcml sub/ab.xml -o sub/ab.tgz && tar -xzOf sub/ab.tgz
+check "$srcab"
+
+srcml sub/ab.xml -o sub/ab.tar.bz2 && tar -tjf sub/ab.tar.bz2
+check "$filelist"
+
+srcml sub/ab.xml -o sub/ab.tar.bz2 && tar -xjOf sub/ab.tar.bz2
+check "$srcab"
+
+srcml sub/ab.xml -o sub/ab.tbz2 && tar -tjf sub/ab.tbz2
+check "$filelist"
+
+srcml sub/ab.xml -o sub/ab.tbz2 && tar -xjOf sub/ab.tbz2
+check "$srcab"
