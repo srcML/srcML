@@ -449,4 +449,8 @@ void create_src(const srcml_request_t& srcml_request,
             src_output_libarchive(arch.get(), ar.get());
         }
     }
+
+    // don't close stdout
+    if (destination.fd && (*destination.fd != 1))
+        close(*destination.fd);
 }
