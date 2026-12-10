@@ -409,5 +409,27 @@ token_set(srcMLParser, cmake_expansion_expr_tokens,
     srcMLParser::CMAKE_GENERATOR_EXPRESSION_START
 )
 
+token_set(srcMLParser, decl_start_qasm_token_set,
+    // types
+    srcMLParser::QASM_ANGLE, srcMLParser::QASM_ARRAY, srcMLParser::QASM_BIT, srcMLParser::QASM_BOOL,
+    srcMLParser::QASM_COMPLEX, srcMLParser::QASM_CREG, srcMLParser::QASM_DURATION, srcMLParser::QASM_FLOAT,
+    srcMLParser::QASM_FRAME, srcMLParser::QASM_INT, srcMLParser::QASM_LET, srcMLParser::QASM_PORT,
+    srcMLParser::QASM_QREG, srcMLParser::QASM_QUBIT, srcMLParser::QASM_STRETCH, srcMLParser::QASM_UINT,
+    srcMLParser::QASM_WAVEFORM,
+
+    // specifiers
+    srcMLParser::QASM_CONST, srcMLParser::QASM_INPUT, srcMLParser::QASM_MUTABLE, srcMLParser::QASM_OUTPUT,
+    srcMLParser::QASM_READONLY
+)
+
+// types that are only keywords in OpenPulse, so they are names everywhere else
+token_set(srcMLParser, pulse_type_qasm_token_set,
+    srcMLParser::QASM_FRAME, srcMLParser::QASM_PORT, srcMLParser::QASM_WAVEFORM
+)
+
+// specifiers that are also used as names in OpenPulse (e.g., "extern f(frame output);")
+token_set(srcMLParser, name_specifier_qasm_token_set,
+    srcMLParser::QASM_INPUT, srcMLParser::QASM_OUTPUT
+)
 
 #endif

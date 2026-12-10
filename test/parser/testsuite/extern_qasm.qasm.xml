@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0" language="OpenQASM" url="extern" filename="extern_qasm">
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<extern>extern <function_decl><name>parity</name><parameter_list>(<parameter><decl><type><name><name>bit</name><index>[<expr><name>n</name></expr>]</index></name></type></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type></function_decl>;</extern>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<extern>extern <function_decl><name>f</name><parameter_list>()</parameter_list></function_decl>;</extern>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<extern>extern <function_decl><name>f</name><parameter_list>(<parameter><decl><type><name>int</name></type></decl></parameter>, <parameter><decl><type><name><name>float</name><index>[<expr><literal type="number">64</literal></expr>]</index></name></type></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type></function_decl>;</extern>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<extern>extern <function_decl><name>f</name><parameter_list>(<parameter><decl><type><specifier>readonly</specifier> <name><name>array</name><index>[<expr><name>int</name></expr>, <expr><operator>#</operator><name>dim</name> <operator>=</operator> <literal type="number">2</literal></expr>]</index></name></type></decl></parameter>)</parameter_list> -&gt; <type><name>bit</name></type></function_decl>;</extern>
+</unit>
+
+</unit>

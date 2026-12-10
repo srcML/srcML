@@ -62,6 +62,7 @@ tokens {
     CMAKE_CACHE_EXPRESSION_START;
     CMAKE_GENERATOR_EXPRESSION_START;
     WS_EOL;
+    QUBITS;
 }
 
 {
@@ -306,6 +307,18 @@ NAME options { testLiterals = true; } :
             { text == "L"sv || text == "U"sv || text == "u"sv || text == "u8"sv }?
             { $setType(STRING_START); } STRING_START
         )?
+    )
+
+    |
+
+    { inLanguage(LANGUAGE_OPENQASM) }?
+    (
+        // hardware qubits (e.g., $0)
+        '$' { $setType(QUBITS); }
+        (options { greedy = true; } : '0'..'9')* |
+
+        ('a'..'z' | 'A'..'Z' | '_' | '\200'..'\377')
+        (options { greedy = true; } : '0'..'9' | 'a'..'z' | 'A'..'Z' | '_' | '\200'..'\377')*
     )
 
     |

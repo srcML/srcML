@@ -23,5 +23,6 @@ language_pair Language::lang2int[] = {
     language_pair( LanguageName::LANGUAGE_PYTHON, LANGUAGE_PYTHON ),
     language_pair( LanguageName::LANGUAGE_JAVASCRIPT, LANGUAGE_JAVASCRIPT ),
     language_pair( LanguageName::LANGUAGE_CMAKE, LANGUAGE_CMAKE),
+    language_pair( LanguageName::LANGUAGE_OPENQASM, LANGUAGE_OPENQASM),
     language_pair( LanguageName::LANGUAGE_NONE, LANGUAGE_NONE ),
 };

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0" language="OpenQASM" url="measure" filename="measure_qasm">
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<expr_stmt><expr><name>bits</name> <operator>=</operator> <operator>measure</operator> <name>qubits</name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<measure>measure <expr><name>a</name></expr> -&gt; <name>b</name>;</measure>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<measure>measure <expr><name>q</name></expr>;</measure>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<measure>measure <expr><literal type="qubit">$0</literal></expr>;</measure>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<measure>measure <expr><name><name>q</name><index>[<expr><literal type="number">0</literal></expr>]</index></name></expr> -&gt; <name><name>c</name><index>[<expr><literal type="number">0</literal></expr>]</index></name>;</measure>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="OpenQASM">
+<decl_stmt><decl><type><name>bit</name></type> <name>c</name> <init>= <expr><operator>measure</operator> <name>q</name></expr></init></decl>;</decl_stmt>
+</unit>
+
+</unit>

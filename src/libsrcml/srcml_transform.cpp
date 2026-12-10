@@ -787,6 +787,12 @@ int srcml_unit_apply_transforms(struct srcml_archive* archive, struct srcml_unit
             itjsx->flags &= ~NS_USED;
         }
 
+        // mark OpenPulse as unused until we examine the query result
+        auto itopenpulse = findNSURI(*nunit->namespaces, SRCML_OPENPULSE_NS_URI);
+        if (itopenpulse != nunit->namespaces->end()) {
+            itopenpulse->flags &= ~NS_USED;
+        }
+
         // special cases where the nodes are not written to the tree
 #ifdef _MSC_VER
 #   pragma warning(push)
@@ -869,6 +875,16 @@ int srcml_unit_apply_transforms(struct srcml_archive* archive, struct srcml_unit
                     itjsx->flags |= NS_USED;
                 } else {
                     nunit->namespaces->emplace_back(SRCML_JSX_NS_DEFAULT_PREFIX, SRCML_JSX_NS_URI, NS_USED | NS_STANDARD);
+                }
+            }
+
+            // update the OpenPulse namespace if it is actually used
+            if (usesURI(fullresults->nodeTab[i], SRCML_OPENPULSE_NS_URI)) {
+
+                if (itopenpulse != nunit->namespaces->end()) {
+                    itopenpulse->flags |= NS_USED;
+                } else {
+                    nunit->namespaces->emplace_back(SRCML_OPENPULSE_NS_DEFAULT_PREFIX, SRCML_OPENPULSE_NS_URI, NS_USED | NS_STANDARD);
                 }
             }
 

@@ -16,7 +16,8 @@ std::string_view internURI(std::string_view uri) {
 
     // the standard uris, which are almost all uris
     for (auto standard : { SRCML_SRC_NS_URI, SRCML_CPP_NS_URI, SRCML_ERROR_NS_URI, SRCML_POSITION_NS_URI,
-                           SRCML_OPENMP_NS_URI, SRCML_TYPESCRIPT_NS_URI, SRCML_JSX_NS_URI }) {
+                           SRCML_OPENMP_NS_URI, SRCML_TYPESCRIPT_NS_URI, SRCML_JSX_NS_URI,
+                           SRCML_OPENPULSE_NS_URI }) {
         if (uri == standard)
             return standard;
     }
