@@ -5,16 +5,18 @@
 #
 # @copyright Copyright (C) 2013-2024 srcML, LLC. (www.srcML.org)
 
-libversion=$(srcml --version | tail -1)
-libversion=${libversion:10}
-numversion=$(printf "%d%03d%03d" ${libversion:1:1} ${libversion:3:1} ${libversion:5:1})
-if [[ $numversion -lt 3002000 ]]; then
-	echo "Test Skipped: Output as gz not available on this platform"
-	exit 0
-fi
-
 # test framework
 source $(dirname "$0")/framework_test.sh
+
+# output as gz requires libarchive 3.2.0 or later
+libversion=$(srcml --dev --text="" -l C++ 2>&1 >/dev/null | grep '^libarchive ')
+if [[ "$libversion" =~ ^libarchive\ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+	numversion=$(printf "%d%03d%03d" "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))")
+	if [[ $numversion -lt 3002000 ]]; then
+		echo "Test Skipped: Output as gz not available on this platform"
+		exit 0
+	fi
+fi
 
 # test compression tool
 
@@ -61,3 +63,12 @@ check "$sxmlfile"
 
 srcml --archive sub/a.cpp -o sub/a.cpp.xml.gz && gunzip -c sub/a.cpp.xml.gz
 check "$sxmlfile"
+
+# srcml --> src
+createfile sub/a.cpp.xml "$xmlfile"
+
+srcml sub/a.cpp.xml -o sub/b.cpp.gz && gunzip -c sub/b.cpp.gz
+check "$sfile"
+
+srcml sub/a.cpp.xml -o sub/b.cpp.gz && gunzip -c sub/b.cpp.gz
+check "$sfile"
