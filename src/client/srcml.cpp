@@ -225,7 +225,9 @@ See `srcml --help` for more information.
     }
 
     // step (srcml|src)->compressed
-    if (request_output_compression(srcml_request)) {
+    // a source archive is compressed as part of the creation of the archive
+    if (request_output_compression(srcml_request) &&
+        !(request_create_src(srcml_request) && !srcml_request.output_filename.archives.empty())) {
 
 #if ARCHIVE_VERSION_NUMBER >= 3002000
         pipeline.push_back(compress_srcml);
