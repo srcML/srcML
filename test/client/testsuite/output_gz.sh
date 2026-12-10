@@ -63,3 +63,12 @@ check "$sxmlfile"
 
 srcml --archive sub/a.cpp -o sub/a.cpp.xml.gz && gunzip -c sub/a.cpp.xml.gz
 check "$sxmlfile"
+
+# srcml --> src
+createfile sub/a.cpp.xml "$xmlfile"
+
+srcml sub/a.cpp.xml -o sub/b.cpp.gz && gunzip -c sub/b.cpp.gz
+check "$sfile"
+
+srcml sub/a.cpp.xml -o sub/b.cpp.gz && gunzip -c sub/b.cpp.gz
+check "$sfile"
