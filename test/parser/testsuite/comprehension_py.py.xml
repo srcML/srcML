@@ -210,4 +210,24 @@
 <expr_stmt><expr><array>[<expr><name>d</name></expr> <comprehension><for>for <control><expr><tuple/></expr></control></for></comprehension></array>-&gt;</expr>,]</expr_stmt>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><array>[<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>]</array></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><set>{<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>}</set></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><dictionary>{<expr><name>k</name></expr>: <expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>}</dictionary></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name><name>y</name><index>[<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>]</index></name></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>y</name></expr></range></control></for> <if>if <condition><expr><array>[<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>]</array></expr></condition></if></comprehension>]</array></expr></expr_stmt>
+</unit>
+
 </unit>
