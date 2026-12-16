@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision="1.0.0">
+
+<unit revision="1.0.0" language="Python" filename="a.py" hash="31bd2185b0feac6e0c3da31b83b83819ef32a9a6"><expr_stmt><expr><name>a</name> <operator>=</operator> <literal type="number">1</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python" filename="b.py" hash="b83a3fdaad1bd55e009119a3a4c7eba2f85aba96"><expr_stmt><expr><name>b</name> <operator>=</operator> <literal type="number">2</li

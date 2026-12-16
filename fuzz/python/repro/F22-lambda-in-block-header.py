@@ -1,0 +1,1 @@
+if lambda: a: pass

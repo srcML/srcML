@@ -1,0 +1,2 @@
+x = type
+print(a)

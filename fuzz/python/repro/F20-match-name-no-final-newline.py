@@ -1,0 +1,1 @@
+match = re.match(p, s)

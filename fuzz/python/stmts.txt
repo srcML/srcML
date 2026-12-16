@@ -1,0 +1,149 @@
+x = a if b else c
+x = [i for i in y if i]
+x = {k: v for k, v in d.items() if v}
+x = (i for i in y)
+x = lambda a, *b, c=1, **d: a
+x = a[1:2, ::3]
+x = not a and b or c
+x = a if b else c if d else e
+x = f(a, *b, k=c, **d)
+x: int = 1
+x += 1
+a, b = b, a
+a, *b = c
+(a, b), c = d
+x = y = z
+print(f"{a!r:>{w}} {b}")
+assert x, "msg"
+raise E from e
+return a, b
+return a if b else c
+yield a if b else c
+x = yield
+x = await a
+del a[0], b.c
+global a
+import a.b as c
+from . import a
+from .a import (b, c)
+if a: pass\nelif b: pass\nelse: pass
+for a, b in c: pass\nelse: pass
+while a: pass\nelse: pass
+try: pass\nexcept (A, B) as e: pass\nelse: pass\nfinally: pass
+with a as b, c as d: pass
+with (a as b, c as d): pass
+async with a as b: pass
+async for a in b: pass
+@dec\ndef g(a, /, b, *, c) -> int: pass
+@dec(1)\nclass D(B, metaclass=M): pass
+def g[T](x: T) -> T: return x
+class D[T: int, *Ts, **P]: pass
+type A = int
+type A[T] = list[T]
+match x:\n    case 1 | 2: pass\n    case [a, *rest]: pass\n    case {"k": v}: pass\n    case C(a=1): pass\n    case _ if a else b: pass
+x = (yield)
+x = a @ b
+x = ~a ** -b
+x = a < b <= c != d
+x = a is not b
+x = a not in b
+x = ...
+x = 1_000 + 0x1F + 0o7 + 0b1 + 1e-3 + 1j
+x = r"\d" b"b" rb'x'
+x = """a\nb"""
+x = (n := 10)
+x = [*a, *b]
+x = {**a, **b}
+print(a, end="")
+nonlocal_name = 1
+x = a.b.c(d)[e].f
+x = (a\n     + b)
+x = a + \\n    b
+if (n := len(a)) > 10: pass
+lambda: (yield)
+x = [a for b in c for a in b]
+x = f(a for a in b)
+x = {a, b}
+x = ()
+x = (a,)
+x = [a,]
+return [a for a in b if a]
+return lambda: a if b else c
+yield from a
+x = await a if b else c
+nonlocal_x = a if b else c
+return (a if b else c)
+print(a if b else c)
+x = [a if b else c for d in e]
+x = {a: b if c else d}
+f(a, b if c else d)
+x = (a,\n)
+x = f(\na,\n)
+x = [\na if b else c\n]
+del a, (b)
+if a if b else c: pass
+while a if b else c: pass
+for a in b if c else d: pass
+with a if b else c: pass
+assert a if b else c
+raise a if b else c
+x = lambda: a if b else c
+if a:\n    pass\n# c\nelse:\n    pass
+try:\n    pass\n# c\nexcept E:\n    pass
+x = [\n# c\n1,\n]
+@d\n# c\ndef g(): pass
+print = log
+exec(code, g)
+x = print
+match = re.match(p, s)
+match.group(1)
+case = 1
+type = 1
+x = [a for v in [b if c else d]]
+if lambda: a: pass
+class K(lambda: a): pass
+x = (a for v in f(b if c else d))
+if c:\n\tif a:\n\t    if b:\n\t        x\n\t    d
+@a.b[c](d)\ndef f(): pass
+@(lambda f: f)\ndef f(): pass
+@x if y else z\ndef f(): pass
+@a or b\ndef f(): pass
+@a[0]\nclass C: pass
+x = a[*b]
+x = a[*b, c]
+def f(*args: *Ts): pass
+def f(a, /, b, *, c): pass
+def f(a, /): pass
+lambda a, /, b, *, c: 0
+x = [y := f(x), y**2]
+f(a := 1)
+while chunk := f.read(): pass
+x = {k: (v := 1) for k in a}
+async def f():\n    x = [a async for a in b]
+async def f():\n    x = [await a for a in b]
+async def f():\n    async with a as b, c as d: pass
+async def f():\n    async for a in b: pass\n    else: pass
+def f():\n    x = yield a\n    y = yield from b\n    z = await_ = 1
+def f():\n    return *a, b
+for x in *a, b: pass
+with (a, b): pass
+with (\n    a as b,\n    c as d,\n): pass
+x = a if b else (c if d else e)
+x = not a in b
+x = -a ** -b
+a @= b
+x = a[b:c:d, ...]
+x = a[:, None]
+x = f(*a, *b, **c, **d)
+x = {**a, 'b': 1, **c}
+x, *y = z
+[x, *y] = z
+(x, y), z = a
+x = a < b < c
+x = lambda: (yield)
+global a, b
+assert a, "msg"
+raise A from B
+raise
+x = 0x_ff + 1_000 + 0b1_0 + 0o7_7 + 1e1_0 + 1_0j
+print(*a, sep='', end='', file=f)
