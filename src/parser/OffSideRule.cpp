@@ -32,7 +32,7 @@ antlr::RefToken OffSideRule::nextToken() {
         expectBlockCheck(token);
 
         // [INDENT] The token matches the token used to indicate the start of a block
-        if (token->getType() == blockStartToken && expectBlock && numBrackets == 0) {
+        if (isBlockStartToken(token)) {
             token->setType(srcMLParser::INDENT);
             ++numIndents;
             expectBlock = false;
@@ -144,7 +144,7 @@ void OffSideRule::handleBlocks(antlr::RefToken token) {
         }
 
         // [INDENT] The token matches the token used to indicate the start of a block
-        if (nextToken->getType() == blockStartToken && expectBlock && numBrackets == 0) {
+        if (isBlockStartToken(nextToken)) {
             nextToken->setType(srcMLParser::INDENT);
             ++numIndents;
             expectBlock = false;
@@ -442,6 +442,29 @@ void OffSideRule::arrangeBlockEnds() {
             indentBuffer.pop_back();
         }
     }
+}
+
+/**
+ * Checks if `token` starts the expected block, skipping the colon of each lambda in the block header.
+ */
+bool OffSideRule::isBlockStartToken(antlr::RefToken token) {
+    if (!expectBlock || numBrackets != 0)
+        return false;
+
+    if (token->getType() == srcMLParser::PY_LAMBDA) {
+        ++numLambdaColons;
+        return false;
+    }
+
+    if (token->getType() != blockStartToken)
+        return false;
+
+    if (numLambdaColons > 0) {
+        --numLambdaColons;
+        return false;
+    }
+
+    return true;
 }
 
 /**

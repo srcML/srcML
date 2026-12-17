@@ -33,6 +33,8 @@ public:
 
     void expectBlockCheck(antlr::RefToken token);
 
+    bool isBlockStartToken(antlr::RefToken token);
+
     void setBlockStartToken(int token);
 
     int getBlockStartToken() const;
@@ -52,6 +54,7 @@ private:
     int blockStartToken = -1;
     int numIndents = 0;
     int numBrackets = 0;  // encompasses (), {}, and []
+    int numLambdaColons = 0;
     int numSpacesPerIndent = -1;
 
     bool isOneLineStatement = false;
