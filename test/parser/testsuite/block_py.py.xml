@@ -161,4 +161,18 @@
 </block_content></block></if></if_stmt></block_content></block></if></if_stmt>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>a</name></expr></condition><block>:<block_content>
+ <expr_stmt><expr><name>x</name> <operator>=</operator> <operator>(</operator><literal type="number">1</literal> <operator>+</operator>
+<literal type="number">2</literal><operator>)</operator></expr></expr_stmt>
+</block_content></block></if></if_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>a</name></expr></condition><block>:<block_content>
+ <expr_stmt><expr><name>x</name> <operator>=</operator> <array>[
+]</array></expr></expr_stmt>
+</block_content></block></if></if_stmt><expr_stmt><expr><name>z</name> <operator>=</operator> <literal type="number">4</literal></expr></expr_stmt>
+</unit>
+
 </unit>
