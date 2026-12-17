@@ -87,6 +87,7 @@ void OffSideRule::handleBlocks(antlr::RefToken token) {
 
         int startingIndents = numIndents;
         bool addNextToken = true;  // Ensure nextToken was not already added to the indent buffer
+        bool inBrackets = numBrackets > 0;
 
         // Detect if currently in/out of `()`, `{}`, or `[]`
         checkBracketToken(nextToken);
@@ -173,7 +174,7 @@ void OffSideRule::handleBlocks(antlr::RefToken token) {
 
         // Record the indentation level at the start of a line (if in a block)
         // Do not record indentation level if the first statements are one-line statements
-        if (numIndents > 0 && nextToken->getColumn() == 1 && nextToken->getType() == srcMLParser::WS && !isOneLineStatement) {
+        if (numIndents > 0 && !inBrackets && nextToken->getColumn() == 1 && nextToken->getType() == srcMLParser::WS && !isOneLineStatement) {
             const auto& postWSToken = input.nextToken();  // reads in a token
 
             // found WS + EOF_; ensure any DEDENT tokens are placed before WS + EOF_
@@ -250,6 +251,7 @@ void OffSideRule::handleBlocks(antlr::RefToken token) {
         // [DEDENT] Close any INDENT tokens if the start of the next non-EOL/WS/WS_EOL/Comment line is 1
         if (
             numIndents > 0
+            && !inBrackets
             && !isOneLineStatement
             && nextToken->getColumn() == 1
             && nextToken->getType() != srcMLParser::EOL
