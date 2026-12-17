@@ -208,6 +208,9 @@ void srcml_write_request(std::shared_ptr<ParseRequest> prequest, TraceLog& log, 
         if (prequest->results)
             srcml_transform_free(prequest->results);
 
+        if (prequest->errormsg)
+            SRCMLstatus(WARNING_MSG, *(prequest->errormsg));
+
         // logging
         if (option(SRCML_COMMAND_VERBOSE)) {
             const int loc = srcml_unit_get_loc(prequest->unit.get());

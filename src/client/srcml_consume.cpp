@@ -115,6 +115,10 @@ void srcml_consume(int thread_pool_id, std::shared_ptr<ParseRequest> prequest, W
         write_queue->schedule(std::move(prequest));
         exit(1);
     }
+    if (prequest->status == SRCML_STATUS_INVALID_INPUT) {
+        prequest->status = SRCML_STATUS_OK;
+        prequest->errormsg = "srcml: Unable to fully parse" + (original_filename.empty() ? "" : " " + original_filename);
+    }
     if (prequest->status != SRCML_STATUS_OK) {
         // the srcML of the file could not be output, e.g., past the size limit of the output buffer
         if (prequest->status == SRCML_STATUS_ERROR)

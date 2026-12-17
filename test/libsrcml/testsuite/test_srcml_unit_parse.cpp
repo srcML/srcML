@@ -391,6 +391,24 @@ R"(<unit revision=")" SRCML_VERSION_STRING R"(" language="C" src-encoding="UTF-8
     */
 
     {
+        const std::string partial_src = "e for if\n";
+        const std::string partial_srcml =
+R"(<unit revision=")" SRCML_VERSION_STRING R"(" language="Python"><expr><name>e</name></expr> <comprehension><for>for <control><expr/></control></for></comprehension></unit>)";
+
+        srcml_archive* archive = srcml_archive_create();
+        srcml_archive_disable_hash(archive);
+        srcml_archive_write_open_filename(archive, "project.xml");
+        srcml_unit* unit = srcml_unit_create(archive);
+        srcml_unit_set_language(unit, "Python");
+        dassert(srcml_unit_parse_memory(unit, partial_src.c_str(), partial_src.size()), SRCML_STATUS_INVALID_INPUT);
+        dassert(srcml_unit_get_srcml_outer(unit), partial_srcml);
+
+        srcml_unit_free(unit);
+        srcml_archive_close(archive);
+        srcml_archive_free(archive);
+    }
+
+    {
         srcml_archive* archive = srcml_archive_create();
         srcml_archive_disable_hash(archive);
         srcml_archive_write_open_filename(archive, "project.xml");

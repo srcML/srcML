@@ -749,7 +749,8 @@ const char* srcml_unit_get_uri_from_prefix(const struct srcml_unit* unit, const 
  * output buffer, translates a current input and places the
  * contents into the unit.
  *
- * @returns Returns SRCML_STATUS_OK on success and SRCML_STATUS_IO_ERROR on failure.
+ * @returns Returns SRCML_STATUS_OK on success, SRCML_STATUS_INVALID_INPUT if the input was not
+ * entirely parsed (the unit contains the partial srcML), and SRCML_STATUS_IO_ERROR on failure.
  */
 static int srcml_unit_parse_internal(struct srcml_unit* unit, const char* filename,
     std::function<UTF8CharBuffer*(const char* src_encoding, bool output_hash, std::optional<std::string>& hash)> createUTF8CharBuffer) {
@@ -803,7 +804,7 @@ static int srcml_unit_parse_internal(struct srcml_unit* unit, const char* filena
         return status;
 
     // parse the input
-    unit->unit_translator->translate(input);
+    const bool parsed = unit->unit_translator->translate(input);
 
     // the srcML could not be written, e.g., past the size limit of the output buffer, so there is no unit
     if (unit->unit_translator->out.failed()) {
@@ -820,7 +821,11 @@ static int srcml_unit_parse_internal(struct srcml_unit* unit, const char* filena
     unit->namespaces = unit->unit_translator->out.getNamespaces();
 
     // create the unit end tag
-    return srcml_write_end_unit(unit);
+    status = srcml_write_end_unit(unit);
+    if (status == SRCML_STATUS_OK && !parsed)
+        return SRCML_STATUS_INVALID_INPUT;
+
+    return status;
 }
 
 /**
