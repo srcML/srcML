@@ -234,18 +234,30 @@ CONSTANTS :
         (options { greedy = true; } :
             { !inLanguage(LANGUAGE_CSHARP) && !inLanguage(LANGUAGE_PYTHON) && !inLanguage(LANGUAGE_JAVASCRIPT) }? ('p' | 'P') ('+' | '-')? ('0'..'9')*)?
     |
+        // binary and octal in Python, e.g., 0b101 and 0o17
+        { inLanguage(LANGUAGE_PYTHON) && LA(1) == '0' && (LA(2) == 'b' || LA(2) == 'B' || LA(2) == 'o' || LA(2) == 'O') && isPrefixedDigitPython() }?
+        '0' ('b' | 'B' | 'o' | 'O')
+        (options { greedy = true; } : '0'..'9' | '_')*
+    |
     ('0'..'9') (options { greedy = true; } : '0'..'9' | '_' | { isDigitSeparator() }? '\'')*
-    (options { greedy = true; } : '.' | '0'..'9' | { isDigitSeparator() }? '\'')*
-    (options { greedy = true; } : ('e' | 'E') ('+' | '-')* ('0'..'9')*)?
+    (options { greedy = true; } : '.' | '0'..'9' | { inLanguage(LANGUAGE_PYTHON) }? '_' | { isDigitSeparator() }? '\'')*
     (options { greedy = true; } :
+        { !inLanguage(LANGUAGE_PYTHON) || isExponentPython() }?
+        ('e' | 'E') ('+' | '-')* (options { greedy = true; } : '0'..'9' | { inLanguage(LANGUAGE_PYTHON) }? '_')*)?
+    (options { greedy = true; } :
+        { !inLanguage(LANGUAGE_PYTHON) }?
         'i' { $setType(COMPLEX_NUMBER); } |
 
         { inLanguage(LANGUAGE_PYTHON) }?
-        ('j' | 'J') { $setType(COMPLEX_NUMBER); }
+        ('j' | 'J') { $setType(COMPLEX_NUMBER); } |
+
+        // Python 2 long integer, e.g., 10L
+        { inLanguage(LANGUAGE_PYTHON) && isLongSuffixPython() }?
+        ('l' | 'L')
     )*
     )
     (
-        { !inLanguage(LANGUAGE_CMAKE) }?
+        { !inLanguage(LANGUAGE_CMAKE) && !inLanguage(LANGUAGE_PYTHON) }?
         (
             (options { greedy = true; } : NAME | { isDigitSeparator() }? '\'' ('0'..'9')*)*
             {

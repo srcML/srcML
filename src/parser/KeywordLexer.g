@@ -651,6 +651,18 @@ bool isDigitSeparator() {
     return (inLanguage(LANGUAGE_C) || inLanguage(LANGUAGE_CXX)) && LA(1) == '\'' && isxdigit(LA(2));
 }
 
+bool isExponentPython() {
+    return isdigit(LA(2)) || ((LA(2) == '+' || LA(2) == '-') && isdigit(LA(3)));
+}
+
+bool isPrefixedDigitPython() {
+    return isdigit(LA(3)) || (LA(3) == '_' && isdigit(LA(4)));
+}
+
+bool isLongSuffixPython() {
+    return !isalnum(LA(2)) && LA(2) != '_' && LA(2) < 0x80;
+}
+
 virtual int testLiteralsTable(int ttype) const;
 virtual int testLiteralsTable(const std::string& txt, int ttype) const;
 
