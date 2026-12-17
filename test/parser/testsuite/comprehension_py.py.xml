@@ -230,4 +230,16 @@
 <expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>y</name></expr></range></control></for> <if>if <condition><expr><array>[<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>]</array></expr></condition></if></comprehension>]</array></expr></expr_stmt>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><call><name>f</name><argument_list>(<argument><expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr></argument>)</argument_list></call></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><call><name>f</name><argument_list>(<argument><name>k</name>=<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr></argument>)</argument_list></call></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><call><name>f</name><argument_list>(<argument><expr><call><name>g</name><argument_list>(<argument><expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr></argument>)</argument_list></call></expr></argument>)</argument_list></call></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
 </unit>

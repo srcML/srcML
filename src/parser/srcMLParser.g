@@ -25481,7 +25481,7 @@ comprehension_range_py[] { size_t lparen_types_size = 0; ENTRY_DEBUG } :
 
         (options { greedy = true; } :
             {
-                LA(1) == IF  // found the optional "if" part of a list comp.
+                (LA(1) == IF && lparen_types_py.size() == lparen_types_size)  // found the optional "if" part of a list comp.
                 || (
                     LA(1) == RPAREN  // do not consume the call RPAREN that is not part of a list comp.
                     && lparen_types_py.back() == 'c'
