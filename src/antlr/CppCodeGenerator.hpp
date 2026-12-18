@@ -115,6 +115,7 @@ private:
     void genCases(const BitSet& p);
     CppBlockFinishingInfo genCommonBlock(AlternativeBlock* blk, bool noTestForSingle);
     static bool suitableForCaseExpression(Alternative* a);
+    std::string sharedAltKey(Alternative* alt) const;
     void genElementAST(AlternativeElement* el);
     void genErrorCatchForElement(AlternativeElement* el);
     void genErrorHandler(ExceptionSpec* ex);
