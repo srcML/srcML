@@ -325,6 +325,7 @@ LIBSRCML_DECL void srcml_memory_free(char * buffer);
  * @param [in] input_filename The name of a source-code file or srcML file
  * @param [in] output_filename The name of the output srcML file or source-code file
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML written
  * @return Status error on failure
  */
 LIBSRCML_DECL int srcml(const char* input_filename, const char* output_filename);
