@@ -60,7 +60,7 @@ public:
 
     void close();
 
-    void translate(UTF8CharBuffer* parser_input);
+    bool translate(UTF8CharBuffer* parser_input);
 
     bool add_unit(const srcml_unit* unit);
     bool add_start_unit(const srcml_unit* unit);
