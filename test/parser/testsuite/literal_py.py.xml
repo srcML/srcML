@@ -264,6 +264,18 @@ newlines'</literal></expr></expr_stmt>
 </unit>
 
 <unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0xFFL</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0o17L</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0b1L</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
 <expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0</literal><operator>or</operator> <literal type="number">1</literal></expr></expr_stmt>
 </unit>
 
