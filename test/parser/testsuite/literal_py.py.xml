@@ -223,4 +223,60 @@ newlines'</literal></expr></expr_stmt>
 <expr_stmt><expr><literal type="ellipsis">...</literal></expr></expr_stmt>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><array>[<expr><literal type="number">0</literal></expr><comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>e</name></expr></range></control></for> <if>if <condition><expr><name>b</name></expr></condition></if></comprehension>]</array></expr><comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>c</name></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><literal type="number">0</literal></expr><comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>e</name></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">1</literal><ternary>if <condition><expr><name>a</name></expr></condition> <else>else <expr><literal type="number">2</literal></expr></else></ternary></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <name>a</name> <ternary>if <condition><expr><literal type="number">1</literal></expr></condition><else>else <expr><name>b</name></expr></else></ternary></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">1</literal><operator>or</operator> <literal type="number">2</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><literal type="number">1e5</literal></expr><comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>e</name></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><literal type="number">0b1</literal></expr><comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>e</name></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><literal type="complex">1j</literal></expr><comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><name>e</name></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">1.5_5</literal> <operator>+</operator> <literal type="number">1e1_0</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">10L</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0xFFL</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0o17L</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0b1L</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">0</literal><operator>or</operator> <literal type="number">1</literal></expr></expr_stmt>
+</unit>
+
 </unit>
