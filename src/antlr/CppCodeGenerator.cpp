@@ -1479,10 +1479,37 @@ CppBlockFinishingInfo CppCodeGenerator::genCommonBlock(AlternativeBlock* blk, bo
         }
     }
 
+    // a block of only tokens is a match of any of the tokens
+    if (noTestForSingle && blk->numAlternatives() >= 2 && !blk->getLabel()) {
+        bool onlyTokens = true;
+        BitSet tokens;
+        for (int i = 0; i < blk->numAlternatives() && onlyTokens; i++) {
+            Alternative* alt = blk->getAlternativeAt(i);
+            onlyTokens = alt->lookaheadDepth == 1 && !alt->semPred && !alt->cache[1]->containsEpsilon() && alt->cache[1]->fset.degree() > 0
+                         && sharedAltKey(alt) == "token";
+            if (onlyTokens)
+                tokens.orInPlace(alt->cache[1]->fset);
+        }
+        if (onlyTokens) {
+            println("if (!matchOrFail(" + getBitsetName(markBitsetForGen(tokens)) + ")) " + failReturn());
+            genAST = savegenAST;
+            saveText = oldsaveTest;
+            return finishingInfo;
+        }
+    }
+
     int nLL1 = 0;
     for (int i = 0; i < blk->numAlternatives(); i++)
         if (suitableForCaseExpression(blk->getAlternativeAt(i)))
             nLL1++;
+
+    // a block with alternatives for a switch and alternatives with predicates is one switch for all of them
+    if (nLL1 >= makeSwitchThreshold && nLL1 < blk->numAlternatives() && flagFailures && grammar->isParser()
+        && genPredicateDispatch(blk, false, finishingInfo)) {
+        genAST = savegenAST;
+        saveText = oldsaveTest;
+        return finishingInfo;
+    }
 
     if (nLL1 >= makeSwitchThreshold) {
         std::string testExpr = lookaheadString(1);
@@ -1494,15 +1521,26 @@ CppBlockFinishingInfo CppCodeGenerator::genCommonBlock(AlternativeBlock* blk, bo
             tabs--;
         }
         println("switch ( " + testExpr + ") {");
+        std::vector<bool> shared(static_cast<std::size_t>(blk->numAlternatives()), false);
         for (int i = 0; i < blk->numAlternatives(); i++) {
             Alternative* alt = blk->getAlternativeAt(i);
-            if (!suitableForCaseExpression(alt))
+            if (!suitableForCaseExpression(alt) || shared[static_cast<std::size_t>(i)])
                 continue;
             const Lookahead& p = *alt->cache[1];
             if (p.fset.degree() == 0 && !p.containsEpsilon()) {
                 antlrTool->warning("Alternate omitted due to empty prediction set", grammar->getFilename(), alt->head->getLine(), alt->head->getColumn());
             } else {
                 genCases(p.fset);
+
+                // the cases of the later alternatives with the same code
+                const std::string key = sharedAltKey(alt);
+                for (int j = i + 1; !key.empty() && j < blk->numAlternatives(); j++) {
+                    Alternative* later = blk->getAlternativeAt(j);
+                    if (!suitableForCaseExpression(later) || later->cache[1]->fset.degree() == 0 || sharedAltKey(later) != key)
+                        continue;
+                    genCases(later->cache[1]->fset);
+                    shared[static_cast<std::size_t>(j)] = true;
+                }
                 println("{");
                 tabs++;
                 genAlt(alt, blk, true);
@@ -1623,6 +1661,36 @@ CppBlockFinishingInfo CppCodeGenerator::genCommonBlock(AlternativeBlock* blk, bo
         finishingInfo.generatedAnIf = nIF > 0;
     }
     return finishingInfo;
+}
+
+/*
+ * A key for an alternative of a parser that is only a token, or only a call of a rule. The
+ * alternatives of a block with the same key generate the same code, so the block generates
+ * the code once for all of them. A semantic predicate is not part of the code of the
+ * alternative, as the block tests it before. Empty for any other alternative.
+ */
+std::string CppCodeGenerator::sharedAltKey(Alternative* alt) const {
+    if (!flagFailures || !grammar->isParser() || grammar->maxk != 1 || genAST)
+        return "";
+    if (alt->synPred || alt->exceptionSpec)
+        return "";
+    AlternativeElement* elem = alt->head;
+    if (!elem || !dynamic_cast<BlockEndElement*>(elem->next))
+        return "";
+
+    if (auto token = dynamic_cast<TokenRefElement*>(elem)) {
+        if (token->not_ || token->label || token->ASTNodeType)
+            return "";
+        return "token";
+    }
+
+    if (auto rule = dynamic_cast<RuleRefElement*>(elem)) {
+        if (rule->label || rule->idAssign)
+            return "";
+        return "rule " + rule->targetRule + "(" + (rule->args ? *rule->args : std::string()) + ")";
+    }
+
+    return "";
 }
 
 bool CppCodeGenerator::suitableForCaseExpression(Alternative* a) {
@@ -3008,9 +3076,21 @@ bool CppCodeGenerator::genPredicateDispatch(AlternativeBlock* blk, bool createdL
     if (alts.size() < 2)
         return false;
 
+    // the first alternative with the same code, which is the one generated
+    std::vector<int> sharedWith(alts.size());
+    for (std::size_t j = 0; j < alts.size(); j++) {
+        sharedWith[j] = static_cast<int>(j);
+        const std::string key = sharedAltKey(alts[j]);
+        for (std::size_t first = 0; !key.empty() && first < j; first++) {
+            if (sharedAltKey(alts[first]) == key) {
+                sharedWith[j] = static_cast<int>(first);
+                break;
+            }
+        }
+    }
+
     const std::string id = std::to_string(blk->ID);
-    auto altLabel = [&](int k) { return "_alt" + id + "_" + std::to_string(k); };
-    auto segmentLabel = [&](int k) { return "_seg" + id + "_" + std::to_string(k); };
+    auto altLabel = [&](int k) { return "_alt" + id + "_" + std::to_string(sharedWith[static_cast<std::size_t>(k)]); };
     const std::string noAlt = "_noalt" + id;
     const std::string end = "_end" + id;
     bool usesNoAlt = false;
@@ -3022,101 +3102,97 @@ bool CppCodeGenerator::genPredicateDispatch(AlternativeBlock* blk, bool createdL
         return "(" + (actionStr ? *actionStr : std::string("null")) + ")";
     };
 
-    // segments of alternatives without syntactic predicates, separated by those with
-    std::size_t k = 0;
-    while (k < alts.size()) {
-
-        if (alts[k]->synPred) {
-            Alternative* alt = alts[k];
-            println(segmentLabel(static_cast<int>(k)) + ":");
-            println("{");
-            tabs++;
-            std::string e = getLookaheadTestExpression(alt, grammar->maxk);
-            if (alt->semPred)
-                e = "(" + e + "&&" + predicate(alt) + ")";
-            genSynPred(alt->synPred, e);
-            tabs++;
-            println("goto " + altLabel(static_cast<int>(k)) + ";");
-            tabs--;
-            println("}");
-            tabs--;
-            println("}");
-            ++k;
+    // each syntactic predicate as a local function, as more than one case of the switch may test it
+    auto synPredName = [&](int k) { return "_syn" + id + "_" + std::to_string(k); };
+    for (std::size_t k = 0; k < alts.size(); k++) {
+        if (!alts[k]->synPred)
             continue;
-        }
-
-        // the segment and where to go after it
-        std::size_t segmentEnd = k;
-        while (segmentEnd < alts.size() && !alts[segmentEnd]->synPred)
-            ++segmentEnd;
-        std::string next;
-        if (segmentEnd < alts.size()) {
-            next = segmentLabel(static_cast<int>(segmentEnd));
-        } else {
-            next = noAlt;
-        }
-        const bool segmentHasCatchAll = catchAll >= static_cast<int>(k) && catchAll < static_cast<int>(segmentEnd);
-
-        // for each token, the alternatives to test in order, ending at the first without a predicate
-        BitSet tokens;
-        for (std::size_t j = k; j < segmentEnd && static_cast<int>(j) != catchAll; j++)
-            tokens.orInPlace(alts[j]->cache[1]->fset);
-        std::vector<std::pair<std::vector<int>, BitSet>> groups;
-        for (auto t : tokens.toArray()) {
-            std::vector<int> candidates;
-            for (std::size_t j = k; j < segmentEnd; j++) {
-                if (static_cast<int>(j) == catchAll) {
-                    candidates.push_back(static_cast<int>(j));
-                    break;
-                }
-                if (!alts[j]->cache[1]->fset.member(t))
-                    continue;
-                candidates.push_back(static_cast<int>(j));
-                if (!alts[j]->semPred)
-                    break;
-            }
-            auto group = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == candidates; });
-            if (group == groups.end()) {
-                groups.emplace_back(candidates, BitSet());
-                group = std::prev(groups.end());
-            }
-            group->second.add(static_cast<int>(t));
-        }
-
-        println("switch ( " + lookaheadString(1) + ") {");
-        for (const auto& group : groups) {
-            genCases(group.second);
-            println("{");
-            tabs++;
-            bool unconditional = false;
-            for (int j : group.first) {
-                Alternative* alt = alts[static_cast<std::size_t>(j)];
-                if (alt->semPred) {
-                    println("if " + predicate(alt) + " goto " + altLabel(j) + ";");
-                } else {
-                    println("goto " + altLabel(j) + ";");
-                    unconditional = true;
-                }
-            }
-            if (!unconditional)
-                println("goto " + next + ";");
-            tabs--;
-            println("}");
-        }
-        println("default:");
+        println("auto " + synPredName(static_cast<int>(k)) + " = [&]() -> bool {");
         tabs++;
-        if (segmentHasCatchAll)
-            println("goto " + altLabel(catchAll) + ";");
-        else
-            println("goto " + next + ";");
+        genSynPred(alts[k]->synPred, "true");
+        tabs++;
+        println("return true;");
         tabs--;
         println("}");
-
-        usesNoAlt = usesNoAlt || (next == noAlt);
-        k = segmentEnd;
+        println("return false;");
+        tabs--;
+        println("};");
     }
 
+    // for a token, the alternatives to test in order, ending at the first without a predicate
+    // a token of -1 is any token that is not in the lookahead of an alternative
+    const int noAlternative = -1;
+    auto candidatesOf = [&](int t) {
+        std::vector<int> candidates;
+        for (std::size_t j = 0; j < alts.size(); j++) {
+            if (static_cast<int>(j) == catchAll) {
+                candidates.push_back(static_cast<int>(j));
+                return candidates;
+            }
+            if (t < 0 || !alts[j]->cache[1]->fset.member(static_cast<unsigned>(t)))
+                continue;
+            candidates.push_back(static_cast<int>(j));
+            if (!alts[j]->semPred && !alts[j]->synPred)
+                return candidates;
+        }
+        candidates.push_back(noAlternative);
+        return candidates;
+    };
+
+    // the tests of the candidates, in order
+    auto genCandidates = [&](const std::vector<int>& candidates) {
+        for (int j : candidates) {
+            if (j == noAlternative) {
+                println("goto " + noAlt + ";");
+                usesNoAlt = true;
+                continue;
+            }
+            Alternative* alt = alts[static_cast<std::size_t>(j)];
+            if (j == catchAll || (!alt->semPred && !alt->synPred)) {
+                println("goto " + altLabel(j) + ";");
+            } else if (alt->synPred && alt->semPred) {
+                println("if (" + predicate(alt) + " && " + synPredName(j) + "()) goto " + altLabel(j) + ";");
+            } else if (alt->synPred) {
+                println("if (" + synPredName(j) + "()) goto " + altLabel(j) + ";");
+            } else {
+                println("if " + predicate(alt) + " goto " + altLabel(j) + ";");
+            }
+        }
+    };
+
+    // the tokens with the same candidates are a group of cases
+    BitSet tokens;
+    for (std::size_t j = 0; j < alts.size() && static_cast<int>(j) != catchAll; j++)
+        tokens.orInPlace(alts[j]->cache[1]->fset);
+    std::vector<std::pair<std::vector<int>, BitSet>> groups;
+    for (auto t : tokens.toArray()) {
+        std::vector<int> candidates = candidatesOf(static_cast<int>(t));
+        auto group = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == candidates; });
+        if (group == groups.end()) {
+            groups.emplace_back(candidates, BitSet());
+            group = std::prev(groups.end());
+        }
+        group->second.add(static_cast<int>(t));
+    }
+
+    println("switch ( " + lookaheadString(1) + ") {");
+    for (const auto& group : groups) {
+        genCases(group.second);
+        println("{");
+        tabs++;
+        genCandidates(group.first);
+        tabs--;
+        println("}");
+    }
+    println("default:");
+    tabs++;
+    genCandidates(candidatesOf(-1));
+    tabs--;
+    println("}");
+
     for (std::size_t j = 0; j < alts.size(); j++) {
+        if (sharedWith[j] != static_cast<int>(j))
+            continue;
         println(altLabel(static_cast<int>(j)) + ":");
         println("{");
         tabs++;
