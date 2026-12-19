@@ -19,6 +19,7 @@
 #include <stack>
 #include <array>
 #include <cassert>
+#include <cstdlib>
 
 #include <srcMLToken.hpp>
 #include <srcMLParser.hpp>
@@ -304,6 +305,13 @@ private:
                 return;
             }
 
+            // a token that the start rules leave unconsumed is output as text
+            if (LA(1) != antlr::Token::EOF_TYPE && loopStalled(startProgress, 0)) {
+
+                consume();
+                return;
+            }
+
             // parse failures are flagged instead of thrown, and the start rules handle them
             failSoftly = true;
 
@@ -343,6 +351,21 @@ private:
             srcMLParser::endAllModes();
             throw;
         }
+    }
+
+    // progress of the calls to the start rules
+    LoopProgress startProgress;
+
+    void reportLoopStall(int grammarLine) override {
+
+        if (grammarLine)
+            fprintf(stderr, "srcml: parser loop at srcMLParser.g:%d made no progress at input line %d, column %d\n",
+                    grammarLine, LT(1)->getLine(), LT(1)->getColumn());
+        else
+            fprintf(stderr, "srcml: parser made no progress at input line %d, column %d\n", LT(1)->getLine(), LT(1)->getColumn());
+
+        if (std::getenv("SRCML_ABORT_ON_PARSER_STALL"))
+            std::abort();
     }
 
     /*

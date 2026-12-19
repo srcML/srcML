@@ -658,8 +658,10 @@ void CppCodeGenerator::gen(OneOrMoreBlock* blk) {
     else
         label = "_loop" + std::to_string(blk->ID);
 
+    genLoopProgress(blk);
     println("for (;;) {");
     tabs++;
+    genLoopStallExit(blk, label);
     genBlockInitAction(blk);
 
     std::string saveCurrentASTResult = currentASTResult;
@@ -695,6 +697,16 @@ void CppCodeGenerator::gen(OneOrMoreBlock* blk) {
     println("}  // ( ... )+");
 
     currentASTResult = saveCurrentASTResult;
+}
+
+void CppCodeGenerator::genLoopProgress(AlternativeBlock* blk) {
+    if (grammar->isParser())
+        println("LoopProgress _progress" + std::to_string(blk->ID) + ";");
+}
+
+void CppCodeGenerator::genLoopStallExit(AlternativeBlock* blk, const std::string& label) {
+    if (grammar->isParser())
+        println("if (loopStalled(_progress" + std::to_string(blk->ID) + ", " + std::to_string(blk->getLine()) + ")) goto " + label + ";");
 }
 
 void CppCodeGenerator::gen(ParserGrammar* g) {
@@ -897,8 +909,10 @@ void CppCodeGenerator::gen(ZeroOrMoreBlock* blk) {
         label = *blk->getLabel();
     else
         label = "_loop" + std::to_string(blk->ID);
+    genLoopProgress(blk);
     println("for (;;) {");
     tabs++;
+    genLoopStallExit(blk, label);
     genBlockInitAction(blk);
 
     std::string saveCurrentASTResult = currentASTResult;
