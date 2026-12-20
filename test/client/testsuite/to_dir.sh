@@ -64,3 +64,44 @@ check sub/b.cpp "b;\n"
 # becomes the option value
 echo "a;" | srcml -l C++ --to-dir= sub/a.cpp
 check_exit 1
+
+# absolute unit filename is written under the target directory
+absolute=$(pwd)
+relative=${absolute#/}
+
+defineXML absfile <<- STDOUT
+	<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+	<unit xmlns="http://www.srcML.org/srcML/src" revision="REVISION" language="C++" filename="${absolute}/origin/a.cpp"><expr_stmt><expr><name>a</name></expr>;</expr_stmt></unit>
+STDOUT
+
+createfile absfile.xml "$absfile"
+createfile origin/a.cpp "original\n"
+
+srcml --to-dir out absfile.xml
+check "out/${relative}/origin/a.cpp" "a;"
+check origin/a.cpp "original\n"
+
+# a unit filename with a parent directory is refused
+defineXML parentfile <<- 'STDOUT'
+	<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+	<unit xmlns="http://www.srcML.org/srcML/src" revision="REVISION" language="C++" filename="../escape.cpp"><expr_stmt><expr><name>a</name></expr>;</expr_stmt></unit>
+STDOUT
+
+createfile parentfile.xml "$parentfile"
+createfile escape.cpp "original\n"
+
+srcml --to-dir out parentfile.xml
+check_exit 1 'Unable to extract file "../escape.cpp": invalid filename
+'
+check escape.cpp "original\n"
+
+# root-level filename with --to-dir=.
+defineXML rootfile <<- 'STDOUT'
+	<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+	<unit xmlns="http://www.srcML.org/srcML/src" revision="REVISION" language="C++" filename="root.cpp"><expr_stmt><expr><name>r</name></expr>;</expr_stmt></unit>
+STDOUT
+
+createfile rootfile.xml "$rootfile"
+
+srcml --to-dir=. rootfile.xml
+check root.cpp "r;"

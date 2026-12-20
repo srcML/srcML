@@ -10,6 +10,7 @@
 #include <srcml_write.hpp>
 #include <srcml.h>
 #include <ParseRequest.hpp>
+#include <src_output_filesystem.hpp>
 #include <iostream>
 #include <srcml_options.hpp>
 #include <TraceLog.hpp>
@@ -71,18 +72,25 @@ void srcml_write_request(std::shared_ptr<ParseRequest> prequest, TraceLog& log, 
     if (prequest->unit && option(SRCML_COMMAND_NOARCHIVE)) {
 
         // full path include directory, filename (with existing extension), and xml extension
-        fs::path path;
-        if (option(SRCML_COMMAND_TO_DIRECTORY)) {
-            path /= *prequest->disk_dir;
+        std::string_view output_dir;
+        if (option(SRCML_COMMAND_TO_DIRECTORY))
+            output_dir = *prequest->disk_dir;
+        auto output_path = unit_output_path(output_dir, *prequest->filename);
+        if (!output_path) {
+            SRCMLstatus(ERROR_MSG, "Unable to write file \"%s\": invalid filename", prequest->filename->c_str());
+            if (prequest->results)
+                srcml_transform_free(prequest->results);
+            return;
         }
-        path /= *prequest->filename;
+
+        fs::path path(*output_path);
         path += ".xml"sv;
 
         // create the output path
         auto directory = path;
         directory.remove_filename();
         std::error_code ec;
-        if (!fs::create_directories(directory, ec) && ec.value() != 0) {
+        if (!directory.empty() && !fs::create_directories(directory, ec) && ec.value() != 0) {
             SRCMLstatus(ERROR_MSG, "Unable to create directory %s", directory.c_str());
         }
 
