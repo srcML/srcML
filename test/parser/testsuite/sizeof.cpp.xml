@@ -101,4 +101,72 @@
 <decl_stmt><decl><type><name>ACE_TCHAR</name></type> <name><name>name</name><index>[<expr><operator>(</operator><sizeof>sizeof <name>host_name</name></sizeof> <operator>/</operator> <sizeof>sizeof <argument_list>(<argument><expr><name>ACE_TCHAR</name></expr></argument>)</argument_list></sizeof><operator>)</operator> <operator>+</operator> <literal type="number">256</literal></expr>]</index></name></decl>;</decl_stmt>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <literal type="number">1</literal></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <literal type="number">1.0</literal></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <literal type="char">'a'</literal></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <literal type="string">"abc"</literal></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>*</operator><name>p</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>*</operator><operator>*</operator><name>p</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>&amp;</operator><name>x</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>-</operator><name>x</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>!</operator><name>x</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>~</operator><name>x</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>++</operator><name>x</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><sizeof>sizeof <operator>*</operator><name><name>p</name><operator>-&gt;</operator><name>a</name></name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>n</name> <operator>=</operator> <sizeof>sizeof <operator>*</operator><name>p</name></sizeof> <operator>*</operator> <literal type="number">2</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>n</name> <operator>=</operator> <sizeof>sizeof <operator>*</operator><name>p</name></sizeof> <operator>/</operator> <sizeof>sizeof <operator>*</operator><operator>*</operator><name>p</name></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>p</name> <operator>=</operator> <call><name>malloc</name><argument_list>(<argument><expr><sizeof>sizeof <operator>*</operator><name>p</name></sizeof></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name>int</name></type> <name><name>a</name><index>[<expr><sizeof>sizeof <operator>*</operator><name>p</name></sizeof></expr>]</index></name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name>int</name></type> <name>n</name> <init>= <expr><sizeof>sizeof <operator>*</operator><name>p</name></sizeof></expr></init></decl>;</decl_stmt>
+</unit>
+
 </unit>
