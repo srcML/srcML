@@ -296,8 +296,15 @@ COMMENT_TEXT {
             if (mode == SQUOTE_DOCSTRING_END || mode == SQUOTE_DOXYGEN_END || mode == CHAR_END)
                 in_squotes = true;
         }
+        // more double quotes are part of this one only where a quote is repeated: at the start of a Python string, in
+        // a string of multiple double quotes, and in a string without escapes, e.g., "" in a C# verbatim string.
+        // Otherwise the next double quote starts another string, e.g., "a""b" in C
         (options { greedy = true; } :
-            { !skip_dquote_processing && (lookaheadMinusTwo != '\\' || noescape) }?
+            {
+                !skip_dquote_processing
+                && (mode == PY_DQUOTE_STRING_START || is_multiple_dquotes || noescape)
+                && (lookaheadMinusTwo != '\\' || noescape)
+            }?
             '\042'
             {
                 ++dquote_count;
