@@ -108,4 +108,71 @@
 </block_content></block></function>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<class>class <name>e</name><block>:<block_content>
+    <function><attribute>@<expr><call><name>d</name><argument_list>(
+<argument><expr><literal type="number">2</literal></expr></argument>)</argument_list></call></expr></attribute>
+    def <name>e</name><parameter_list>()</parameter_list><block>:<block_content> <expr_stmt><expr><name>c</name></expr></expr_stmt></block_content></block></function>
+</block_content></block></class>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<function>def <name>f</name><parameter_list>()</parameter_list><block>:<block_content>
+    <expr_stmt><expr><name>x</name> <operator>=</operator> <dictionary>{
+<expr><literal type="number">1</literal></expr>: <expr><literal type="number">2</literal></expr>}</dictionary></expr></expr_stmt>
+    <expr_stmt><expr><name>y</name></expr></expr_stmt>
+</block_content></block></function>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>a</name></expr></condition><block>:<block_content>
+    <if_stmt><if>if <condition><expr><name>b</name></expr></condition><block>:<block_content>
+        <expr_stmt><expr><name>x</name> <operator>=</operator> <array>[
+    <expr><literal type="number">1</literal></expr>]</array></expr></expr_stmt>
+        <expr_stmt><expr><name>y</name></expr></expr_stmt>
+</block_content></block></if></if_stmt></block_content></block></if></if_stmt><expr_stmt><expr><name>z</name></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<function>def <name>f</name><parameter_list>()</parameter_list><block>:<block_content>
+    <expr_stmt><expr><name>x</name> <operator>=</operator> <operator>(</operator>
+<comment type="line"># c</comment>
+<literal type="number">1</literal><operator>)</operator></expr></expr_stmt>
+    <expr_stmt><expr><name>y</name></expr></expr_stmt>
+</block_content></block></function>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<function>def <name>f</name><parameter_list>()</parameter_list><block>:<block_content>
+    <expr_stmt><expr><name>x</name> <operator>=</operator> <operator>(</operator>
+        <literal type="number">1</literal>
+<operator>)</operator></expr></expr_stmt>
+    <expr_stmt><expr><name>y</name></expr></expr_stmt>
+</block_content></block></function>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>c</name></expr></condition><block>:<block_content>
+    <if_stmt><if>if <condition><expr><name>d</name></expr></condition><block>:<block_content>
+        <expr_stmt><expr><name>x</name> <operator>=</operator> <array>[<expr><operator>(</operator>
+ <call><name>a</name><argument_list>()</argument_list></call><operator>)</operator></expr> <comprehension><for>for <control><expr><name>k</name></expr> <range>in <expr><array>[
+]</array></expr></range></control></for></comprehension>]</array></expr></expr_stmt>
+        <expr_stmt><expr><name>y</name></expr></expr_stmt>
+</block_content></block></if></if_stmt></block_content></block></if></if_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>a</name></expr></condition><block>:<block_content>
+ <expr_stmt><expr><name>x</name> <operator>=</operator> <operator>(</operator><literal type="number">1</literal> <operator>+</operator>
+<literal type="number">2</literal><operator>)</operator></expr></expr_stmt>
+</block_content></block></if></if_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>a</name></expr></condition><block>:<block_content>
+ <expr_stmt><expr><name>x</name> <operator>=</operator> <array>[
+]</array></expr></expr_stmt>
+</block_content></block></if></if_stmt><expr_stmt><expr><name>z</name> <operator>=</operator> <literal type="number">4</literal></expr></expr_stmt>
+</unit>
+
 </unit>
