@@ -1164,16 +1164,37 @@ public:
 
       For cxx_statement_start, whether LA(1) is a class, struct, or union that is not a part of the type, i.e., after
       other parts (the argument is false), and "class" is not a name, which a keyword before "(", "=", ";", etc. is.
+      A class, struct, or union after other parts is a part of the type when it is not a definition or a declaration,
+      e.g., "static M struct s x;".
     */
     bool cxx_class_after_parts(bool only_specifiers) {
 
-        if (LA(1) == CXX_CLASS)
-            return !only_specifiers && !keyword_name_token_set.member(next_token());
+        if (LA(1) != CXX_CLASS && LA(1) != STRUCT && LA(1) != UNION)
+            return false;
 
-        if (LA(1) == STRUCT || LA(1) == UNION)
-            return !only_specifiers;
+        if (only_specifiers)
+            return false;
 
-        return false;
+        if (LA(1) == CXX_CLASS && keyword_name_token_set.member(next_token()))
+            return false;
+
+        const STMT_TYPE declaration = LA(1) == CXX_CLASS ? CLASS_DECL : LA(1) == STRUCT ? STRUCT_DECL : UNION_DECL;
+
+        int start = mark();
+        inputState->guessing++;
+
+        STMT_TYPE kind = declaration;
+        try {
+            consume();
+            int packs = 0;
+            kind = cxx_type_head_kind(declaration, packs);
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        return kind != NONE;
     }
 
     /*
@@ -4896,13 +4917,11 @@ cxx_statement_start[bool inparam] {
                 RBRACKET
                 set_int[attributes, attributes + 1] |
 
-                // a class, struct, or union, which is a definition or a declaration, or is a type, e.g., "struct A *p;"
+                // a class, struct, or union, which is a definition or a declaration, or is a type, e.g., "struct A *p;".
+                // After other parts it is only a type, e.g., "static M struct A *p;"
                 {
-                    parts == specifiers + attributes
-                    && (
-                        !keyword_name_token_set.member(next_token())
-                        || (next_token() == LBRACKET && next_token_two() == LBRACKET)
-                    )
+                    !keyword_name_token_set.member(next_token())
+                    || (next_token() == LBRACKET && next_token_two() == LBRACKET)
                 }?
                 (
                     CXX_CLASS
@@ -6094,6 +6113,7 @@ declaration_general_start[] {
         declaration_general_type_parts = 0;
 
         bool late_enum = false;
+        bool late_struct = false;
         int enum_parts = 0;
 
         ENTRY_DEBUG
@@ -6111,6 +6131,7 @@ declaration_general_start[] {
             }?
             set_bool[late_enum, LA(1) == ENUM && declaration_general_type_parts > 0]
             set_int[enum_parts, late_enum ? declaration_general_type_parts : enum_parts]
+            set_bool[late_struct, late_struct || ((LA(1) == STRUCT || LA(1) == UNION) && declaration_general_type_parts > 0)]
             declaration_general_part
             set_int[declaration_general_type_count, declaration_general_type_count + 1]
         )+
@@ -6133,8 +6154,9 @@ declaration_general_start[] {
                 { inLanguage(LANGUAGE_OBJECTIVE_C) }?
                 IN |
 
-                // not in a function tail, where "{" starts the body
-                { !inMode(MODE_FUNCTION_TAIL) }?
+                // not in a function tail, where "{" starts the body, and not after a struct or union that follows
+                // other parts, where "{" starts its definition, e.g., "M struct N s {"
+                { !inMode(MODE_FUNCTION_TAIL) && !late_struct }?
                 LCURLY |
 
                 // the end of the input, e.g., after a list of macros
@@ -6204,10 +6226,10 @@ declaration_general_part[] { bool is_compound = false; ENTRY_DEBUG } :
         macro_call_inner
         set_int[declaration_general_type_parts, declaration_general_type_parts + 1] |
 
-        // a struct or union is only the first part that is not a specifier, and an enum may also follow other parts,
-        // e.g., "static __always_inline enum e f(void)"
+        // a struct, union, or enum, which may also follow other parts, e.g., "static __always_inline struct s f(void)"
         {
-            (declaration_general_type_parts == 0 && (LA(1) == STRUCT || LA(1) == UNION))
+            LA(1) == STRUCT
+            || LA(1) == UNION
             || (LA(1) == ENUM && !class_tokens_set.member(next_token()))
         }?
         class_type_identifier[is_compound]
@@ -18390,16 +18412,15 @@ variable_declaration_type[int type_count] { bool is_compound = false; ENTRY_DEBU
 /*
   specifiers_or_macro
 */
-specifiers_or_macro[] { bool first = true; ENTRY_DEBUG } :
+specifiers_or_macro[] { ENTRY_DEBUG } :
         (options { greedy = true; } : specifier)*
 
         (options { greedy = true; } :
-            { first && !class_tokens_set.member(LA(1)) }?
+            { !class_tokens_set.member(LA(1)) }?
             macro_call
-            set_bool[first, false]
-        )*
 
-        (options { greedy = true; } : specifier)*
+            (options { greedy = true; } : specifier)*
+        )*
 ;
 
 /*
