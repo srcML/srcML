@@ -135,4 +135,10 @@ def <name>_</name><parameter_list>(<parameter><name>default</name></parameter>, 
 </block_content></block></function>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<class><attribute>@<expr><array>[<expr><name>a</name></expr> <comprehension><for>for <control><expr><name>v</name></expr> <range>in <expr><array>[<expr><name>b</name> <ternary>if <condition><expr><name>c</name></expr></condition> <else>else <expr><name>d</name></expr></else></ternary></expr>]</array></expr></range></control></for></comprehension>]</array></expr></attribute>
+class <name>K</name><block>:<block_content> <pass>pass</pass></block_content></block></class>
+<expr_stmt><expr><name>x</name> <operator>=</operator> <literal type="number">1</literal></expr></expr_stmt>
+</unit>
+
 </unit>

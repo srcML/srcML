@@ -21183,6 +21183,7 @@ expression_part[CALL_TYPE type = NOCALL, int call_count = 1] {
             && (
                 !inTransparentMode(MODE_COMPREHENSION_PY)
                 || lparen_types_py.size() > 1
+                || perform_bracket_in_comprehension_check_py()
             )
         }?
         ternary_py[false] |
@@ -25472,7 +25473,7 @@ comprehension_range_py[] { size_t lparen_types_size = 0; ENTRY_DEBUG } :
 
         (options { greedy = true; } :
             {
-                LA(1) == IF  // found the optional "if" part of a list comp.
+                (LA(1) == IF && lparen_types_py.size() == lparen_types_size)  // found the optional "if" part of a list comp.
                 || (
                     LA(1) == RPAREN  // do not consume the call RPAREN that is not part of a list comp.
                     && lparen_types_py.back() == 'c'
@@ -26614,6 +26615,30 @@ tuple_py[] { CompleteElement element(this); ENTRY_DEBUG } :
                 endMode(MODE_TUPLE_PY);
         }
 ;
+
+/*
+  perform_bracket_in_comprehension_check_py
+
+  Checks if the innermost Python comprehension contains an open array, set, dictionary, or index.
+*/
+perform_bracket_in_comprehension_check_py[] returns [bool inbracket] {
+        inbracket = false;
+
+        for (size_t i = st.size(); i > 0; --i) {
+            if (st[i - 1].inMode(MODE_COMPREHENSION_PY))
+                break;
+
+            if (
+                st[i - 1].inMode(MODE_ARRAY_PY)
+                || st[i - 1].inMode(MODE_SET_PY)
+                || st[i - 1].inMode(MODE_DICTIONARY_PY)
+                || st[i - 1].inMode(MODE_INDEX_PY)
+            ) {
+                inbracket = true;
+                break;
+            }
+        }
+} :;
 
 /*
   perform_tuple_check_py
