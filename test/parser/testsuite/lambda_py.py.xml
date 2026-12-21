@@ -133,4 +133,31 @@
 <assert>assert <condition><expr><tuple>(<expr><lambda>lambda <parameter><name>a</name></parameter>, <parameter><name>b</name></parameter>: <expr><name>a</name><operator>**</operator><name>b</name></expr></lambda></expr>, <expr><lambda>lambda <parameter><name>c</name></parameter>, <parameter><name>d</name></parameter>: <expr><name>c</name><operator>**</operator><name>d</name></expr></lambda></expr>)</tuple></expr></condition>, <expr><literal type="string">"Fail message"</literal></expr></assert>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><lambda>lambda: <expr><name>a</name></expr></lambda></expr></condition><block>:<block_content> <pass>pass</pass></block_content></block></if></if_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<if_stmt><if>if <condition><expr><name>a</name></expr></condition><block>:<block_content> <pass>pass</pass></block_content></block></if>
+<if type="elseif">elif <condition><expr><lambda>lambda: <expr><name>b</name></expr></lambda></expr></condition><block>:<block_content> <pass>pass</pass></block_content></block></if></if_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<while>while <condition><expr><lambda>lambda: <expr><name>a</name></expr></lambda></expr></condition><block>:<block_content> <pass>pass</pass></block_content></block></while>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<with>with <expr><lambda>lambda: <expr><name>a</name></expr></lambda></expr><block>:<block_content> <pass>pass</pass></block_content></block></with>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<function><attribute>@<expr><lambda>lambda <parameter><name>f</name></parameter>: <expr><name>f</name></expr></lambda></expr></attribute>
+def <name>g</name><parameter_list>()</parameter_list><block>:<block_content> <pass>pass</pass></block_content></block></function>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<try>try<block>:<block_content> <pass>pass</pass></block_content></block>
+<catch>except <expr><lambda>lambda <parameter><name>f</name></parameter>: <expr><name>f</name></expr></lambda></expr><block>:<block_content> <pass>pass</pass></block_content></block></catch></try>
+</unit>
+
 </unit>

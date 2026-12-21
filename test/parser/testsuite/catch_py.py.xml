@@ -55,4 +55,22 @@
 </block_content></block></catch></try>
 </unit>
 
+<unit revision="1.0.0" language="Python">
+<try>try<block>:<block_content> <pass>pass</pass></block_content></block>
+<catch>except <expr><lambda>lambda <parameter><name>f</name></parameter>, <parameter><name>g</name></parameter>: <expr><name>f</name></expr></lambda></expr><block>:<block_content> <pass>pass</pass></block_content></block></catch></try>
+<expr_stmt><expr><name>z</name> <operator>=</operator> <literal type="number">1</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<try>try<block>:<block_content> <pass>pass</pass></block_content></block>
+<catch>except* <expr><lambda>lambda <parameter><name>f</name></parameter>, <parameter><name>g</name></parameter>: <expr><name>f</name></expr></lambda></expr><block>:<block_content> <pass>pass</pass></block_content></block></catch></try>
+<expr_stmt><expr><name>z</name> <operator>=</operator> <literal type="number">1</literal></expr></expr_stmt>
+</unit>
+
+<unit revision="1.0.0" language="Python">
+<try>try<block>:<block_content> <pass>pass</pass></block_content></block>
+<catch>except <expr><lambda>lambda <parameter><name>f</name></parameter>, <parameter><name>g</name></parameter>: <expr><name>f</name></expr></lambda></expr> <alias>as <expr><name>e</name></expr></alias><block>:<block_content> <pass>pass</pass></block_content></block></catch></try>
+<expr_stmt><expr><name>z</name> <operator>=</operator> <literal type="number">1</literal></expr></expr_stmt>
+</unit>
+
 </unit>

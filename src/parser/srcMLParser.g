@@ -27115,6 +27115,7 @@ python_2_except_py[] { ENTRY_DEBUG } :
 perform_python_2_except_check returns [bool is_python_2] {
         is_python_2 = false;
         int num_brackets = 0;  // counts all "()", "{}", and "[]"
+        int num_lambda_colons = 0;
         last_consumed_guessing_mode = -1;
         int start = mark();
         guessing++;
@@ -27132,8 +27133,14 @@ perform_python_2_except_check returns [bool is_python_2] {
                 if (num_brackets < 0)
                     break;
 
+                if (LA(1) == PY_LAMBDA && num_brackets == 0)
+                    ++num_lambda_colons;
+
+                if (LA(1) == PY_COLON && num_brackets == 0 && num_lambda_colons > 0)
+                    --num_lambda_colons;
+
                 // the except clause contains a comma not in any brackets
-                if (LA(1) == COMMA && num_brackets == 0) {
+                if (LA(1) == COMMA && num_brackets == 0 && num_lambda_colons == 0) {
                     is_python_2 = true;
                     consume();
                     break;
