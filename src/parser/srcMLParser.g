@@ -18412,16 +18412,15 @@ variable_declaration_type[int type_count] { bool is_compound = false; ENTRY_DEBU
 /*
   specifiers_or_macro
 */
-specifiers_or_macro[] { bool first = true; ENTRY_DEBUG } :
+specifiers_or_macro[] { ENTRY_DEBUG } :
         (options { greedy = true; } : specifier)*
 
         (options { greedy = true; } :
-            { first && !class_tokens_set.member(LA(1)) }?
+            { !class_tokens_set.member(LA(1)) }?
             macro_call
-            set_bool[first, false]
-        )*
 
-        (options { greedy = true; } : specifier)*
+            (options { greedy = true; } : specifier)*
+        )*
 ;
 
 /*
