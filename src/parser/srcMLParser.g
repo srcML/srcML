@@ -18457,7 +18457,20 @@ sizeof_unary_expression[] { CompleteElement element(this); ENTRY_DEBUG } :
         }
 
         SIZEOF
-        variable_identifier
+
+        // unary operators before the operand, e.g., "sizeof *p", "sizeof -x", or "sizeof ~x"
+        (options { greedy = true; } :
+            { LA(1) == MULTOPS || LA(1) == REFOPS || LA(1) == OPERATORS || LA(1) == DESTOP }?
+            general_operators
+        )*
+
+        // the operand is a name or a literal, e.g., "sizeof 1". Any other operand, e.g., "(p)" in "sizeof *(p)", is
+        // left to the expression that the sizeof is in
+        (options { greedy = true; } :
+            variable_identifier |
+
+            literals
+        )?
 ;
 
 /*
