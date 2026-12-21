@@ -70,4 +70,41 @@ b"</literal></expr>;</expr_stmt>
 <expr_stmt><expr><literal type="char">'\''</literal></expr>;</expr_stmt>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"a"</literal><literal type="string">"b"</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">""</literal><literal type="string">""</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"a"</literal><literal type="string">"b"</literal><literal type="string">"c"</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"a"</literal><literal type="string">"b"</literal> <literal type="string">"c"</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"a\""</literal><literal type="string">"b"</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"\\"</literal><literal type="string">"b"</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"'"</literal><literal type="string">"'"</literal></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><call><name>f</name><argument_list>(<argument><expr><literal type="string">"\xff\xb8"</literal><literal type="string">"BIT"</literal></expr></argument>)</argument_list></call></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>s</name> <operator>=</operator> <literal type="string">"a"</literal><literal type="string">"b"</literal></expr>;</expr_stmt>
+<decl_stmt><decl><type><name>int</name></type> <name>x</name></decl>;</decl_stmt>
+</unit>
+
 </unit>
