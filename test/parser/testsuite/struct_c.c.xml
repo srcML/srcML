@@ -6,6 +6,18 @@
 </unit>
 
 <unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C">
+<struct>struct <name>s</name> <block>{ <decl_stmt><decl><type><name>int</name></type> <name>main</name></decl>;</decl_stmt> }</block>;</struct>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C">
+<struct>struct <name>main</name> <block>{ <decl_stmt><decl><type><name>int</name></type> <name>a</name></decl>;</decl_stmt> }</block>;</struct> <decl_stmt><decl><type><name><name>struct</name> <name>main</name></name></type> <name>x</name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C">
+<decl_stmt><decl><type><name>unsigned</name> <name>long</name></type> <name>main</name> <range>: <expr><literal type="number">3</literal></expr></range></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C">
 <struct>struct <name>A</name> <block>{}</block>;</struct>
 </unit>
 
