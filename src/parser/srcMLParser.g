@@ -6094,6 +6094,7 @@ declaration_general_start[] {
         declaration_general_type_parts = 0;
 
         bool late_enum = false;
+        bool late_struct = false;
         int enum_parts = 0;
 
         ENTRY_DEBUG
@@ -6111,6 +6112,7 @@ declaration_general_start[] {
             }?
             set_bool[late_enum, LA(1) == ENUM && declaration_general_type_parts > 0]
             set_int[enum_parts, late_enum ? declaration_general_type_parts : enum_parts]
+            set_bool[late_struct, late_struct || ((LA(1) == STRUCT || LA(1) == UNION) && declaration_general_type_parts > 0)]
             declaration_general_part
             set_int[declaration_general_type_count, declaration_general_type_count + 1]
         )+
@@ -6133,8 +6135,9 @@ declaration_general_start[] {
                 { inLanguage(LANGUAGE_OBJECTIVE_C) }?
                 IN |
 
-                // not in a function tail, where "{" starts the body
-                { !inMode(MODE_FUNCTION_TAIL) }?
+                // not in a function tail, where "{" starts the body, and not after a struct or union that follows
+                // other parts, where "{" starts its definition, e.g., "M struct N s {"
+                { !inMode(MODE_FUNCTION_TAIL) && !late_struct }?
                 LCURLY |
 
                 // the end of the input, e.g., after a list of macros
@@ -6204,10 +6207,10 @@ declaration_general_part[] { bool is_compound = false; ENTRY_DEBUG } :
         macro_call_inner
         set_int[declaration_general_type_parts, declaration_general_type_parts + 1] |
 
-        // a struct or union is only the first part that is not a specifier, and an enum may also follow other parts,
-        // e.g., "static __always_inline enum e f(void)"
+        // a struct, union, or enum, which may also follow other parts, e.g., "static __always_inline struct s f(void)"
         {
-            (declaration_general_type_parts == 0 && (LA(1) == STRUCT || LA(1) == UNION))
+            LA(1) == STRUCT
+            || LA(1) == UNION
             || (LA(1) == ENUM && !class_tokens_set.member(next_token()))
         }?
         class_type_identifier[is_compound]
