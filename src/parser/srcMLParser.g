@@ -4956,7 +4956,8 @@ cxx_statement_start[bool inparam] {
                 (macro_type_detector)=>
                 macro_call_inner |
 
-                // a name, which may be an operator
+                // a name, which may be an operator, with "main" as the first part the special function name
+                set_bool[ismain, LA(1) == MAIN && parts == 0]
                 set_bool[operatorname, false]
                 set_bool[sawdcolon, LA(2) == DCOLON]
                 compound_name
@@ -4965,9 +4966,6 @@ cxx_statement_start[bool inparam] {
                 set_bool[operatorname, false] |
 
                 auto_keyword[false] |
-
-                MAIN
-                set_bool[ismain, parts == 0] |
 
                 { keyword_name_token_set.member(next_token()) }?
                 keyword_name |
@@ -5382,8 +5380,9 @@ csharp_statement_start[bool inparam] {
                 USING
                 set_type[found, USING_STMT] |
 
-                // a name, which may be an operator
+                // a name, which may be an operator, with "main" as the first part the special function name
                 { LA(1) != ASYNC }?
+                set_bool[ismain, LA(1) == MAIN && parts == 0]
                 set_bool[operatorname, false]
                 set_bool[sawdcolon, LA(2) == DCOLON]
                 compound_name
@@ -5393,9 +5392,6 @@ csharp_statement_start[bool inparam] {
 
                 EVENT
                 set_bool[isevent] |
-
-                MAIN
-                set_bool[ismain, parts == 0] |
 
                 { keyword_name_token_set.member(next_token()) }?
                 keyword_name |
@@ -8437,25 +8433,10 @@ function_identifier[] { ENTRY_DEBUG } :
             { function_pointer_name_check() }?
             function_pointer_name |
 
-            function_identifier_main |
-
             // function pointer identifier with name marked separately
             function_pointer_name_grammar
             eat_optional_macro_call
         )
-;
-
-/*
-  function_identifier_main
-
-  Handles special cases for main.
-*/
-function_identifier_main[] { SingleElement element(this); ENTRY_DEBUG } :
-        {
-            startElement(SNAME);
-        }
-
-        MAIN
 ;
 
 /*
@@ -13325,8 +13306,9 @@ pattern_check_core[
                     // macros in types
                     (macro_type_detector)=> macro_call_inner |
 
-                    // typical type name
+                    // typical type name, with "main" as the first part the special function name
                     { !inLanguage(LANGUAGE_CSHARP) || LA(1) != ASYNC }?
+                    set_bool[ismain, LA(1) == MAIN && type_count == 0]
                     set_bool[operatorname, false]
                     set_bool[sawdcolon, LA(2) == DCOLON]
                     compound_name set_bool[foundpure]
@@ -13338,10 +13320,6 @@ pattern_check_core[
 
                     EVENT
                     set_bool[is_event] |
-
-                    // special function name
-                    MAIN
-                    set_bool[ismain, type_count == 0] |
 
                     { is_c_class_identifier || keyword_name_token_set.member(next_token()) }?
                     keyword_name |
@@ -13756,9 +13734,7 @@ type_identifier_count[int& type_count] { ++type_count; ENTRY_DEBUG } :
         { LA(1) == OPERATOR /* turns off ANTLR warning */ }?
         overloaded_operator |
 
-        type_identifier |
-
-        MAIN
+        type_identifier
 ;
 
 /*
@@ -15188,7 +15164,7 @@ identifier_list[] { ENTRY_DEBUG } :
 
         NAME | INCLUDE | DEFINE | ELIF | ENDIF | ERRORPREC | IFDEF | IFNDEF | LINE | PRAGMA | UNDEF |
         WARNING | SUPER | REGION | ENDREGION | GET | SET | ADD | REMOVE | ASYNC | YIELD | FINAL |
-        OVERRIDE | VOID | ASM |
+        OVERRIDE | VOID | ASM | MAIN |
 
         // C# linq
         FROM | WHERE | SELECT | LET | ORDERBY | ASCENDING | DESCENDING | GROUP | BY | JOIN | ON |
@@ -15571,8 +15547,6 @@ compound_name_cpp[bool& iscompound] { namestack.fill(""); bool iscolon = false; 
                     push_namestack
                     overloaded_operator |
 
-                    function_identifier_main |
-
                     keyword_identifier
                 )
             )
@@ -15642,9 +15616,7 @@ compound_name_csharp[bool& iscompound] { namestack.fill(""); ENTRY_DEBUG } :
                     simple_name_optional_template |
 
                     push_namestack
-                    overloaded_operator |
-
-                    function_identifier_main
+                    overloaded_operator
                 )
             )
 
@@ -15806,7 +15778,6 @@ keyword_name_inner[bool& iscompound] { namestack.fill(""); ENTRY_DEBUG } :
             (
                 simple_name_optional_template_optional_specifier |
                 push_namestack overloaded_operator |
-                function_identifier_main |
                 keyword_identifier
             )
 

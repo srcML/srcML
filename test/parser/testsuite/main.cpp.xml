@@ -9,4 +9,89 @@
 <function><name>main</name><parameter_list>()</parameter_list> <block>{<block_content/>}</block></function>
 </unit>
 
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>main</name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <name><name>p</name><operator>-&gt;</operator><name>main</name></name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>y</name> <operator>=</operator> <name><name>s</name><operator>.</operator><name>main</name></name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<function><type><name>void</name></type> <name>f</name><parameter_list>(<parameter><decl><type><name>void</name></type></decl></parameter>)</parameter_list> <block>{<block_content> <expr_stmt><expr><name>main</name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt> <expr_stmt><expr><name>z</name> <operator>=</operator> <name>main</name> <operator>+</operator> <literal type="number">1</literal></expr>;</expr_stmt> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name>int</name></type> <name>main</name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name>int</name></type> <name>main</name> <init>= <expr><literal type="number">0</literal></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><specifier>static</specifier> <name>int</name></type> <name>main</name></decl>, <decl><type ref="prev"/><name>other</name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name>int</name></type> <name>other</name></decl>, <decl><type ref="prev"/><name>main</name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<function><type><name>void</name></type> <name>f</name><parameter_list>(<parameter><decl><type><name>bool</name></type> <name>main</name></decl></parameter>)</parameter_list> <block>{<block_content> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<function_decl><type><name>void</name></type> <name>g</name><parameter_list>(<parameter><decl><type><name>int</name></type> <name>main</name></decl></parameter>)</parameter_list>;</function_decl>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<function><type><name>void</name></type> <name>f</name><parameter_list>(<parameter><decl><type><name>void</name></type></decl></parameter>)</parameter_list> <block>{<block_content> <expr_stmt><expr><call><name>g</name><argument_list>(<argument><expr><name>main</name></expr></argument>)</argument_list></call></expr>;</expr_stmt> <expr_stmt><expr><call><name>h</name><argument_list>(<argument><expr><operator>&amp;</operator><name>main</name></expr></argument>)</argument_list></call></expr>;</expr_stmt> <expr_stmt><expr><name>main</name><operator>++</operator></expr>;</expr_stmt> <expr_stmt><expr><name><name>main</name><index>[<expr><literal type="number">0</literal></expr>]</index></name> <operator>=</operator> <literal type="number">1</literal></expr>;</expr_stmt> <expr_stmt><expr><name><name>main</name><operator>-&gt;</operator><name>x</name></name> <operator>=</operator> <literal type="number">2</literal></expr>;</expr_stmt> <expr_stmt><expr><name><name>main</name><operator>.</operator><name>y</name></name> <operator>=</operator> <literal type="number">3</literal></expr>;</expr_stmt> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<function><type><name>int</name></type> <name>f</name><parameter_list>(<parameter><decl><type><name>void</name></type></decl></parameter>)</parameter_list> <block>{<block_content> <if_stmt><if>if <condition>(<expr><name>main</name></expr>)</condition><block type="pseudo"><block_content> <return>return <expr><name>main</name></expr>;</return></block_content></block></if></if_stmt> <return>return <expr><operator>(</operator><name>main</name><operator>)</operator></expr>;</return> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<function><type><name>void</name></type> <name>f</name><parameter_list>(<parameter><decl><type><name>void</name></type></decl></parameter>)</parameter_list> <block>{<block_content> <goto>goto <name>main</name>;</goto> <label><name>main</name>:</label> <empty_stmt>;</empty_stmt> </block_content>}</block></function>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<enum>enum <name>e</name> <block>{ <decl><name>main</name></decl>, <decl><name>other</name></decl> }</block>;</enum>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name><name>struct</name> <name>s</name></name></type> <name>v</name> <init>= <expr><block>{ <expr><operator>.</operator><name>main</name> <operator>=</operator> <literal type="number">1</literal></expr> }</block></expr></init></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <sizeof>sizeof <name>main</name></sizeof> <operator>+</operator> <sizeof>sizeof<argument_list>(<argument><expr><name>main</name></expr></argument>)</argument_list></sizeof></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<typedef>typedef <type><name>int</name></type> <name>main</name>;</typedef>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<decl_stmt><decl><type><name>int</name></type> <name><name>a</name><index>[<expr><name>main</name></expr>]</index></name></decl>;</decl_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <ternary><condition><expr><name>a</name></expr> ?</condition><then> <expr><name>main</name></expr> </then><else>: <expr><name>b</name></expr></else></ternary></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<expr_stmt><expr><name>x</name> <operator>=</operator> <operator>(</operator><name>int</name><operator>)</operator><name>main</name></expr>;</expr_stmt>
+</unit>
+
+<unit xmlns:cpp="http://www.srcML.org/srcML/cpp" revision="1.0.0" language="C++">
+<cpp:define>#<cpp:directive>define</cpp:directive> <cpp:macro><name>F</name><parameter_list>(<parameter><type><name>main</name></type></parameter>, <parameter><type><name>sub</name></type></parameter>)</parameter_list></cpp:macro> <cpp:value>((main) &lt;&lt; 1)</cpp:value></cpp:define>
+<decl_stmt><decl><type><name>int</name></type> <name>x</name></decl>;</decl_stmt>
+</unit>
+
 </unit>
