@@ -1164,16 +1164,37 @@ public:
 
       For cxx_statement_start, whether LA(1) is a class, struct, or union that is not a part of the type, i.e., after
       other parts (the argument is false), and "class" is not a name, which a keyword before "(", "=", ";", etc. is.
+      A class, struct, or union after other parts is a part of the type when it is not a definition or a declaration,
+      e.g., "static M struct s x;".
     */
     bool cxx_class_after_parts(bool only_specifiers) {
 
-        if (LA(1) == CXX_CLASS)
-            return !only_specifiers && !keyword_name_token_set.member(next_token());
+        if (LA(1) != CXX_CLASS && LA(1) != STRUCT && LA(1) != UNION)
+            return false;
 
-        if (LA(1) == STRUCT || LA(1) == UNION)
-            return !only_specifiers;
+        if (only_specifiers)
+            return false;
 
-        return false;
+        if (LA(1) == CXX_CLASS && keyword_name_token_set.member(next_token()))
+            return false;
+
+        const STMT_TYPE declaration = LA(1) == CXX_CLASS ? CLASS_DECL : LA(1) == STRUCT ? STRUCT_DECL : UNION_DECL;
+
+        int start = mark();
+        inputState->guessing++;
+
+        STMT_TYPE kind = declaration;
+        try {
+            consume();
+            int packs = 0;
+            kind = cxx_type_head_kind(declaration, packs);
+        } catch (...) {}
+        failed = false;
+
+        inputState->guessing--;
+        rewind(start);
+
+        return kind != NONE;
     }
 
     /*
@@ -4896,13 +4917,11 @@ cxx_statement_start[bool inparam] {
                 RBRACKET
                 set_int[attributes, attributes + 1] |
 
-                // a class, struct, or union, which is a definition or a declaration, or is a type, e.g., "struct A *p;"
+                // a class, struct, or union, which is a definition or a declaration, or is a type, e.g., "struct A *p;".
+                // After other parts it is only a type, e.g., "static M struct A *p;"
                 {
-                    parts == specifiers + attributes
-                    && (
-                        !keyword_name_token_set.member(next_token())
-                        || (next_token() == LBRACKET && next_token_two() == LBRACKET)
-                    )
+                    !keyword_name_token_set.member(next_token())
+                    || (next_token() == LBRACKET && next_token_two() == LBRACKET)
                 }?
                 (
                     CXX_CLASS
