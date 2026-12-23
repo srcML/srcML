@@ -37,6 +37,9 @@ foreach(LOCAL_CLIENT_TEST IN ITEMS ${LOCAL_CLIENT_TESTS})
     set_tests_properties(srcml.${TEST_NAME} PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
 
+# input that once made the parser loop forever
+set_tests_properties(srcml.parse_no_progress.sh PROPERTIES TIMEOUT 60)
+
 if(RUN_REMOTE_CLIENT_TESTS)
     foreach(REMOTE_CLIENT_TEST IN ITEMS ${REMOTE_CLIENT_TESTS})
         get_filename_component(TEST_NAME ${REMOTE_CLIENT_TEST} NAME)

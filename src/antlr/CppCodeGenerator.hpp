@@ -129,6 +129,8 @@ private:
     void genASTDeclaration(AlternativeElement* el, const std::string& varName, const std::string& nodeType);
     void genLiteralsTest();
     void genLiteralsTestForPartialToken();
+    void genLoopProgress(AlternativeBlock* blk);
+    void genLoopStallExit(AlternativeBlock* blk, const std::string& label);
     void genMatch(GrammarAtom* atom);
     void genMatchUsingAtomText(GrammarAtom* atom);
     void genMatchUsingAtomTokenType(GrammarAtom* atom);
