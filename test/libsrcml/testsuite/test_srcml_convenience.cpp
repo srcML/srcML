@@ -32,6 +32,12 @@ std::string asrcml = R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </unit>
 )";
 
+std::string partial_src = "e for if\n";
+
+std::string partial_srcml = R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<unit xmlns="http://www.srcML.org/srcML/src" revision=")" SRCML_VERSION_STRING R"(" language="Python" filename="a.py" hash="abdfbd3497655c2fb25164e89b7f8d52bd19554d"><expr><name>e</name></expr> <comprehension><for>for <control><expr/></control></for></comprehension></unit>
+)";
+
 std::string srcml_c = R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <unit xmlns="http://www.srcML.org/srcML/src" revision=")" SRCML_VERSION_STRING R"(" language="C" filename="a.cpp" hash="56f54d1636dfec63c3e1586e5e4bdc9a455bb9f6"><decl_stmt><decl><type><name>int</name></type> <name>a</name></decl>;</decl_stmt>
 </unit>
@@ -47,6 +53,10 @@ int main(int, char* argv[]) {
     std::ofstream src_file("a.cpp");
     src_file << src;
     src_file.close();
+
+    std::ofstream partial_src_file("a.py");
+    partial_src_file << partial_src;
+    partial_src_file.close();
 
     std::ofstream asrcml_file("project.xml");
     asrcml_file << asrcml;
@@ -78,6 +88,15 @@ int main(int, char* argv[]) {
         std::string res_srcml((std::istreambuf_iterator<char>(project)), std::istreambuf_iterator<char>());
 
         dassert(res_srcml, asrcml);
+    }
+
+    {
+        dassert(srcml("a.py", "project.py.xml"), SRCML_STATUS_INVALID_INPUT);
+        std::ifstream project("project.py.xml");
+        std::string res_srcml((std::istreambuf_iterator<char>(project)), std::istreambuf_iterator<char>());
+
+        dassert(res_srcml, partial_srcml);
+        dassert(std::string(srcml_error_string()), "Unable to fully parse a.py");
     }
 
     {

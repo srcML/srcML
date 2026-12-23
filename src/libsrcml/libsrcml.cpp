@@ -205,7 +205,8 @@ const char* srcml_libsrcml_version_string() {
  * Input files with extension xml and language set to xml result in srcml2src behaviour.
  * All other ending extensions result in src2srcml.
  *
- * @returns SRCML_STATUS_OK on success and a status error code on failure.
+ * @returns SRCML_STATUS_OK on success, SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed
+ * (the partial srcML is written), and a status error code on failure.
  */
 int srcml(const char* input_filename, const char* output_filename) {
 
@@ -261,14 +262,20 @@ int srcml(const char* input_filename, const char* output_filename) {
             return status;
 
         // parse the unit
-        status = srcml_unit_parse_filename(unit.get(), input_filename);
-        if (status != SRCML_STATUS_OK)
-            return status;
+        const int parse_status = srcml_unit_parse_filename(unit.get(), input_filename);
+        if (parse_status != SRCML_STATUS_OK && parse_status != SRCML_STATUS_INVALID_INPUT)
+            return parse_status;
 
         // write the parse unit to the archive
         status = srcml_archive_write_unit(archive.get(), unit.get());
         if (status != SRCML_STATUS_OK)
             return status;
+
+        if (parse_status == SRCML_STATUS_INVALID_INPUT) {
+            global_archive.error_string = "Unable to fully parse "sv;
+            global_archive.error_string += input_filename;
+            return SRCML_STATUS_INVALID_INPUT;
+        }
 
     } else {
 

@@ -325,6 +325,7 @@ LIBSRCML_DECL void srcml_memory_free(char * buffer);
  * @param [in] input_filename The name of a source-code file or srcML file
  * @param [in] output_filename The name of the output srcML file or source-code file
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML written
  * @return Status error on failure
  */
 LIBSRCML_DECL int srcml(const char* input_filename, const char* output_filename);
@@ -1697,6 +1698,7 @@ LIBSRCML_DECL const char* srcml_unit_get_uri_from_prefix(const struct srcml_unit
  * @param unit A srcml_unit to parse the results to
  * @param src_filename Name of a file to parse into srcML
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML in the unit
  * @return Status error code on failure.
  */
 LIBSRCML_DECL int srcml_unit_parse_filename(struct srcml_unit* unit, const char* src_filename);
@@ -1707,6 +1709,7 @@ LIBSRCML_DECL int srcml_unit_parse_filename(struct srcml_unit* unit, const char*
  * @param src_buffer Buffer containing source code to parse into srcML
  * @param buffer_size Size of the buffer to parse
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML in the unit
  * @return Status error code on failure.
  */
 LIBSRCML_DECL int srcml_unit_parse_memory(struct srcml_unit* unit, const char* src_buffer, size_t buffer_size);
@@ -1716,6 +1719,7 @@ LIBSRCML_DECL int srcml_unit_parse_memory(struct srcml_unit* unit, const char* s
  * @param unit A srcml_unit to parse the results to
  * @param src_file A FILE* opened for reading
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML in the unit
  * @return Status error code on failure.
  */
 LIBSRCML_DECL int srcml_unit_parse_FILE(struct srcml_unit* unit, FILE* src_file);
@@ -1725,6 +1729,7 @@ LIBSRCML_DECL int srcml_unit_parse_FILE(struct srcml_unit* unit, FILE* src_file)
  * @param unit A srcml_unit to parse the results to
  * @param src_fd A file descriptor open for reading
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML in the unit
  * @return Status error code on failure.
  */
 LIBSRCML_DECL int srcml_unit_parse_fd(struct srcml_unit* unit, int src_fd);
@@ -1736,6 +1741,7 @@ LIBSRCML_DECL int srcml_unit_parse_fd(struct srcml_unit* unit, int src_fd);
  * @param read_callback a read callback function
  * @param close_callback a close callback function
  * @return SRCML_STATUS_OK on success
+ * @return SRCML_STATUS_INVALID_INPUT if the source code was not entirely parsed, with the partial srcML in the unit
  * @return Status error code on failure
  */
 LIBSRCML_DECL int srcml_unit_parse_io(struct srcml_unit* unit, void * context, ssize_t (*read_callback)(void * context, void * buffer, size_t len), int (*close_callback)(void * context));

@@ -124,8 +124,10 @@ void srcml_translator::close() {
  * translate
  *
  * Translate a single unit and output.  No xml declaration is added.
+ *
+ * @returns true if the entire input was parsed, false otherwise
  */
-void srcml_translator::translate(UTF8CharBuffer* parser_input) {
+bool srcml_translator::translate(UTF8CharBuffer* parser_input) {
 
     first = false;
 
@@ -222,13 +224,17 @@ void srcml_translator::translate(UTF8CharBuffer* parser_input) {
 
     } catch (const std::exception& e) {
         fprintf(stderr, "SRCML Exception: %s\n", e.what());
+        return false;
     }
     catch (UTF8FileError) {
         fprintf(stderr, "UTF8 file error\n");
+        return false;
     }
     catch (...) {
-        fprintf(stderr, "srcML translator error\n");
+        return false;
     }
+
+    return true;
 }
 
 void srcml_translator::prepareOutput() {
