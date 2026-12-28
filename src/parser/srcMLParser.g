@@ -1646,7 +1646,7 @@ public:
         const STMT_TYPE declaration = LA(1) == CXX_CLASS ? CLASS_DECL : LA(1) == STRUCT ? STRUCT_DECL : UNION_DECL;
 
         int start = mark();
-        inputState->guessing++;
+        guessing++;
 
         STMT_TYPE kind = declaration;
         try {
@@ -1656,7 +1656,7 @@ public:
         } catch (...) {}
         failed = false;
 
-        inputState->guessing--;
+        guessing--;
         rewind(start);
 
         return kind != NONE;
