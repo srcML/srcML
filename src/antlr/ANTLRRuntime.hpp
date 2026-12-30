@@ -1740,6 +1740,39 @@ public:
 
 	unsigned int mark() { return tokens->mark(); }
 	void rewind(unsigned int pos) { tokens->rewind(pos); }
+
+	/// the token position at the start of the last iteration of a loop, and how many iterations in a row started there
+	struct LoopProgress {
+		size_t position = SIZE_MAX;
+		unsigned int stalls = 0;
+	};
+	static constexpr unsigned int loopStallLimit = 8;
+
+	/// whether a loop is stuck, called at the start of each iteration
+	ANTLR_ALWAYS_INLINE bool loopStalled(LoopProgress& progress, int grammarLine) {
+		size_t position = tokens->position(1);
+		if (position != progress.position) {
+			progress.position = position;
+			progress.stalls = 0;
+			return false;
+		}
+		return loopStallTrip(++progress.stalls, grammarLine);
+	}
+	ANTLR_NOINLINE bool loopStallTrip(unsigned int stalls, int grammarLine) {
+		size_t position = tokens->position(1);
+		if (position == stallPosition)
+			return true;
+		if (stalls < loopStallLimit)
+			return false;
+		stallPosition = position;
+		reportLoopStall(grammarLine);
+		return true;
+	}
+	virtual void reportLoopStall(int grammarLine) {
+		reportWarning("loop at grammar line " + std::to_string(grammarLine) + " made no progress at input line " +
+		              std::to_string(LT(1)->getLine()) + ", column " + std::to_string(LT(1)->getColumn()));
+	}
+
 	virtual void recover(const RecognitionException&, const BitSet& tokenSet) {
 		consume();
 		consumeUntil(tokenSet);
@@ -1766,6 +1799,9 @@ protected:
 
 	// the token buffer of the input state, kept so that access does not go through the input state
 	TokenBuffer* tokens = &inputState->getInput();
+
+	// the token position of the last loop stall, where any loop that stalls leaves at once
+	size_t stallPosition = SIZE_MAX;
 
 public:
 	// the depth of guessing (syntactic predicates)
