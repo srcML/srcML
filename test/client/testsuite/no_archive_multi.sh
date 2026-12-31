@@ -37,3 +37,27 @@ check a.cpp.xml "$srcmla"
 
 srcml a.cpp b.cpp --to-dir .
 check a.cpp.xml "$srcmla"
+
+# absolute unit filename is written under the target directory
+absolute=$(pwd)
+relative=${absolute#/}
+
+defineXML absfile <<- STDOUT
+	<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+	<unit xmlns="http://www.srcML.org/srcML/src" revision="REVISION" language="C++" filename="${absolute}/origin/a.cpp"><expr_stmt><expr><name>a</name></expr>;</expr_stmt></unit>
+STDOUT
+
+createfile origin/a.cpp "a;"
+createfile origin/a.cpp.xml "original\n"
+
+srcml --to-dir out -f "${absolute}/origin/a.cpp" origin/a.cpp
+check "out/${relative}/origin/a.cpp.xml" "$absfile"
+check origin/a.cpp.xml "original\n"
+
+# a filename with a parent directory is refused
+createfile escape.cpp.xml "original\n"
+
+srcml --to-dir out -f ../escape.cpp a.cpp
+check_exit 1 'Unable to write file "../escape.cpp": invalid filename
+'
+check escape.cpp.xml "original\n"

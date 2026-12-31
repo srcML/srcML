@@ -20,6 +20,34 @@
     namespace fs = std::filesystem;
 #endif
 
+std::optional<std::string> unit_output_path(std::string_view output_dir, std::string_view filename) {
+
+    // strip any root so absolute names land under the output directory
+    fs::path relative = fs::path(filename).relative_path();
+
+    // a filename must name a file
+    if (relative.empty() || !relative.has_filename())
+        return std::nullopt;
+    if (relative.filename() == fs::path(".") || relative.filename() == fs::path(".."))
+        return std::nullopt;
+
+    // normalize the components and refuse any parent directory
+    fs::path path;
+    for (const auto& component : relative) {
+        if (component.empty() || component == fs::path("."))
+            continue;
+        if (component == fs::path(".."))
+            return std::nullopt;
+        path /= component;
+    }
+    if (path.empty())
+        return std::nullopt;
+
+    fs::path result(output_dir);
+    result /= path;
+    return result.string();
+}
+
 void src_output_filesystem(srcml_archive* srcml_arch, std::string_view output_dir, TraceLog& log) {
 
     // construct the relative directory
@@ -39,14 +67,19 @@ void src_output_filesystem(srcml_archive* srcml_arch, std::string_view output_di
             continue;
 
         // construct the full, relative filename
-        fs::path path(prefix);
-        path /= cfilename;
+        auto output_path = unit_output_path(prefix, cfilename);
+        if (!output_path) {
+            SRCMLstatus(ERROR_MSG, "Unable to extract file \"%s\": invalid filename", cfilename);
+            continue;
+        }
+
+        fs::path path(*output_path);
 
         // create the file path
         auto directory = path;
         directory.remove_filename();
         std::error_code ec;
-        if (!fs::create_directories(directory, ec) && ec.value() != 0) {
+        if (!directory.empty() && !fs::create_directories(directory, ec) && ec.value() != 0) {
             SRCMLstatus(ERROR_MSG, "Unable to create directory %s", directory.c_str());
             continue;
         }
